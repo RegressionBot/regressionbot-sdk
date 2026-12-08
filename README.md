@@ -38,6 +38,16 @@ npm install @regressionbot/sdk
 
 ## Migration from 1.x
 
+### 2.13.0
+
+Needs an API release that accepts `triggeredBy` on a project run. On an older API the field is
+ignored.
+
+- **`runProject()` accepts `triggeredBy: 'deploy'`** — set it from a deploy pipeline that runs
+  the project after a release. When the run ends in review or fail, or is not_judged with changed
+  pages, the organization's owners get the normal run email; a pass or a run with no changes
+  sends none.
+
 ### 2.12.0
 
 Needs an API release past 2.11.0 for these fields to be populated. On an older API they are
