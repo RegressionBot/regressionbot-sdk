@@ -611,6 +611,10 @@ console.log(project);
 // the saved value. Change the config with updateProject().
 const job = await rb.runProject('marketing-site-v2');
 
+// A deploy pipeline can mark the run with `triggeredBy: 'deploy'` so a review,
+// fail, or not_judged-with-changes result still emails the organization's owners.
+const deployJob = await rb.runProject('marketing-site-v2', { triggeredBy: 'deploy' });
+
 const status = await job.waitForCompletion();
 const summary = await job.getSummary();
 console.log(`Score: ${summary.overallScore}/100`);
