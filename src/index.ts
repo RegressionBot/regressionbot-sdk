@@ -168,6 +168,13 @@ export class RegressionBot {
              * stores no baseline. Omitted, the project's fidelity is used.
              */
             fidelity?: 'low' | 'high';
+            /**
+             * Set to `deploy` from a deploy pipeline that runs the project after a release. When the
+             * run ends in review or fail, or is not_judged with changed pages, the organization's
+             * owners get the normal run email; a pass or a run with no changes sends none. The only
+             * accepted value is `deploy`; the API ignores anything else.
+             */
+            triggeredBy?: 'deploy';
         } = {}
     ): Promise<JobHandle> {
         const res = await this._request<{ jobId: string; usage?: UsageBlock }>(
