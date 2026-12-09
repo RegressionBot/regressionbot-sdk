@@ -28,6 +28,42 @@ export type BaselinePolicy = 'approved' | 'rolling';
 /** Frequency at which a project runs unattended. */
 export type ProjectSchedule = 'daily' | 'weekly';
 
+/** The element a pre-capture step acts on: a CSS selector or visible text. At most 300 characters. */
+export type PreCaptureStepTarget = { css: string } | { text: string };
+
+/**
+ * One step of a {@link PreCaptureFlow}. A `type` step's `text` is a literal or exactly one
+ * `{{secret.NAME}}` reference to a secret stored on the project.
+ */
+export type PreCaptureStep =
+    | { action: 'goto'; url: string }
+    | { action: 'click'; target: PreCaptureStepTarget }
+    | { action: 'type'; target: PreCaptureStepTarget; text: string }
+    | { action: 'press'; key: string; target?: PreCaptureStepTarget }
+    | { action: 'wait'; target: PreCaptureStepTarget }
+    | { action: 'wait'; ms: number }
+    | { action: 'scroll'; target?: PreCaptureStepTarget; y?: number };
+
+/**
+ * Steps run in the browser before every capture of the project, such as signing in.
+ * 1 to 20 steps, and the first must be a `goto`.
+ */
+export interface PreCaptureFlow {
+    steps: PreCaptureStep[];
+    /** Per-step timeout in milliseconds. Max 15000; default 10000. */
+    stepTimeoutMs?: number;
+    /** Whole-flow budget in milliseconds. Max 150000. */
+    totalBudgetMs?: number;
+    /** Extra exact hostnames the flow may visit, such as an identity provider. https only, no wildcards, at most 10. */
+    allowedHosts?: string[];
+}
+
+/** A secret stored on a project, by name and time only. Secret values are never returned. */
+export interface SecretSummary {
+    name: string;
+    updatedAt: string;
+}
+
 /**
  * A saved project as the API returns it.
  *
@@ -93,6 +129,12 @@ export interface ProjectConfig {
     environment?: string;
     /** Live-vs-live projects only: which environment `baseOrigin` is. */
     baseEnvironment?: string;
+    /** The pre-capture flow run before every capture. Absent when the project has none. */
+    preCapture?: PreCaptureFlow;
+    /** First 12 hex characters of the flow's hash. Changes when a step changes, not when a secret is rotated. */
+    flowVersion?: string;
+    /** Names and update times of the project's pre-capture secrets. Values are never returned. */
+    secrets?: SecretSummary[];
     createdAt: string;
     updatedAt: string;
     lastRunAt?: string;
@@ -114,8 +156,8 @@ export interface ProjectUpdateResult extends ProjectConfig {
  * The fields updateProject() accepts.
  *
  * Changing anything that decides what a capture looks like — testOrigin,
- * baseOrigin, sitemapUrl, paths, scans, devices, masks, customCss, or a gate
- * credential — invalidates the stored baselines, and the next run re-captures
+ * baseOrigin, sitemapUrl, paths, scans, devices, masks, customCss, a gate
+ * credential, or a pre-capture flow step — invalidates the stored baselines, and the next run re-captures
  * them instead of comparing. Everything else leaves baselines alone.
  * Re-sending an identical value is not a change.
  */
@@ -196,6 +238,11 @@ export interface ProjectConfigUpdate {
     environment?: string | null;
     /** Live-vs-live projects only, which environment `baseOrigin` is. Same rules as `environment`. */
     baseEnvironment?: string | null;
+    /**
+     * Steps to run before every capture, such as signing in. Changing a step invalidates
+     * baselines; re-sending the same flow does not. Needs an org admin. Pass null to remove.
+     */
+    preCapture?: PreCaptureFlow | null;
 }
 
 export interface VRConfig {
