@@ -693,6 +693,31 @@ async function testProjectMethods() {
     console.log('  OK: updateProject() sends scheduleHourUtc, including hour 0 and a null to clear it');
     restoreFetch();
 
+    const flow = { steps: [{ action: 'goto', url: 'https://example.com/login' }, { action: 'type', target: { css: '#pw' }, text: '{{secret.PW}}' }] };
+    setMockFetch(async (url, options) => {
+        assert.deepStrictEqual(JSON.parse(options.body), { preCapture: flow });
+        return {
+            ok: true,
+            json: async () => ({
+                message: 'ok',
+                baselinesInvalidated: true,
+                project: { name: 'my-project', preCapture: flow, flowVersion: 'abcdef123456', secrets: [{ name: 'PW', updatedAt: '2026-12-01T00:00:00Z' }] }
+            })
+        };
+    });
+    const withFlow = await sdk.updateProject('my-project', { preCapture: flow });
+    assert.strictEqual(withFlow.flowVersion, 'abcdef123456');
+    assert.deepStrictEqual(withFlow.secrets, [{ name: 'PW', updatedAt: '2026-12-01T00:00:00Z' }]);
+    restoreFetch();
+
+    setMockFetch(async (url, options) => {
+        assert.deepStrictEqual(JSON.parse(options.body), { preCapture: null });
+        return { ok: true, json: async () => ({ message: 'ok', project: { name: 'my-project', secrets: [] } }) };
+    });
+    await sdk.updateProject('my-project', { preCapture: null });
+    console.log('  OK: updateProject() sends preCapture, including a null to remove it');
+    restoreFetch();
+
     console.log('All Project tests passed!\n');
 }
 

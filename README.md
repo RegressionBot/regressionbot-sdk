@@ -649,6 +649,37 @@ await rb.updateProject('marketing-site-v2', { testAuth: null });
 Setting or clearing a gate credential invalidates the stored baselines, since it changes
 what the capture can reach.
 
+### Pre-Capture Flows
+
+A project can carry a `preCapture` flow: up to 20 steps (`goto`, `click`, `type`, `press`,
+`wait`, `scroll`) run before every capture, such as signing in. The first step must be a
+`goto` on the project's origin or a host in `allowedHosts`. Type a password as
+`{{secret.NAME}}`, never as a literal; secret values are entered through a one-time link,
+not the SDK, and reads return only their names (`project.secrets`). Setting a flow needs
+an org admin.
+
+```typescript
+await rb.updateProject('marketing-site-v2', {
+  preCapture: {
+    steps: [
+      { action: 'goto', url: 'https://staging.example.com/login' },
+      { action: 'type', target: { css: '#email' }, text: 'qa@example.com' },
+      { action: 'type', target: { css: '#password' }, text: '{{secret.QA_PASSWORD}}' },
+      { action: 'click', target: { text: 'Sign in' } },
+    ],
+  },
+});
+
+const project = await rb.getProject('marketing-site-v2');
+console.log(project.flowVersion, project.secrets); // 'a1b2c3d4e5f6', [{ name: 'QA_PASSWORD', updatedAt: '...' }]
+
+// Remove it
+await rb.updateProject('marketing-site-v2', { preCapture: null });
+```
+
+Changing a step invalidates the stored baselines; re-sending the same flow or rotating a
+secret does not.
+
 ### Scheduled Checks
 
 A project can run unattended on a fixed cadence. Scheduling requires
