@@ -36,7 +36,11 @@ import {
     RunCoverage,
     ChangeCluster,
     ChangeClusterPage,
-    PathCoverage
+    PathCoverage,
+    PreCaptureFlow,
+    PreCaptureStep,
+    PreCaptureStepTarget,
+    SecretSummary
 } from './types';
 import {
     sanitizeFilename,
@@ -85,7 +89,11 @@ export type {
     RunCoverage,
     ChangeCluster,
     ChangeClusterPage,
-    PathCoverage
+    PathCoverage,
+    PreCaptureFlow,
+    PreCaptureStep,
+    PreCaptureStepTarget,
+    SecretSummary
 };
 
 export class RegressionBot {

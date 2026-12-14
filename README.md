@@ -649,6 +649,37 @@ await rb.updateProject('marketing-site-v2', { testAuth: null });
 Setting or clearing a gate credential invalidates the stored baselines, since it changes
 what the capture can reach.
 
+### Pre-Capture Flows
+
+A project can store a **pre-capture flow**: up to 20 browser steps the worker runs before
+every page capture, for example to sign in. Secrets a `type` step needs are referenced as
+`{{secret.NAME}}` and never pass through the SDK or your code — only a secret's name and
+last-updated time are ever returned.
+
+```typescript
+await rb.updateProject('marketing-site-v2', {
+  preCapture: {
+    steps: [
+      { action: 'goto', url: 'https://marketing-site-v2.example.com/login' },
+      { action: 'type', target: { css: '#email' }, text: '{{secret.LOGIN_EMAIL}}' },
+      { action: 'type', target: { css: '#password' }, text: '{{secret.LOGIN_PASSWORD}}' },
+      { action: 'click', target: { text: 'Sign in' } },
+    ],
+  },
+});
+
+const project = await rb.getProject('marketing-site-v2');
+console.log(project.flowVersion, project.secrets); // e.g. '3f9a0c21b84e', [{ name: 'LOGIN_EMAIL', updatedAt: '...' }, ...]
+
+// Remove it
+await rb.updateProject('marketing-site-v2', { preCapture: null });
+```
+
+Changing a step invalidates stored baselines; re-sending the identical flow does not. A
+project with a flow runs at most 25 pages per run, and a failed flow fails the whole run —
+`job.getStatus()`/`getSummary()` then carry a `flowFailure` with the failing step. Pre-capture
+flows are unavailable (rejected) on deployments where the control plane is off, such as prod.
+
 ### Scheduled Checks
 
 A project can run unattended on a fixed cadence. Scheduling requires

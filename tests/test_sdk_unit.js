@@ -693,6 +693,48 @@ async function testProjectMethods() {
     console.log('  OK: updateProject() sends scheduleHourUtc, including hour 0 and a null to clear it');
     restoreFetch();
 
+    // Test updateProject() carries a pre-capture flow through, and reads back flowVersion/secrets
+    console.log('  Testing updateProject() preCapture flow...');
+    const flow = {
+        steps: [
+            { action: 'goto', url: 'https://example.com/login' },
+            { action: 'type', target: { css: '#email' }, text: '{{secret.LOGIN_EMAIL}}' },
+            { action: 'click', target: { text: 'Sign in' } }
+        ]
+    };
+    setMockFetch(async (url, options) => {
+        assert.strictEqual(url, 'http://localhost:9999/project/my-project');
+        assert.deepStrictEqual(JSON.parse(options.body), { preCapture: flow });
+        return {
+            ok: true,
+            json: async () => ({
+                message: 'ok',
+                baselinesInvalidated: true,
+                project: {
+                    name: 'my-project',
+                    preCapture: flow,
+                    flowVersion: '3f9a0c21b84e',
+                    secrets: [{ name: 'LOGIN_EMAIL', updatedAt: '2026-12-01T00:00:00.000Z' }]
+                }
+            })
+        };
+    });
+    const withFlow = await sdk.updateProject('my-project', { preCapture: flow });
+    assert.strictEqual(withFlow.flowVersion, '3f9a0c21b84e', 'updateProject must read back flowVersion');
+    assert.deepStrictEqual(withFlow.secrets, [{ name: 'LOGIN_EMAIL', updatedAt: '2026-12-01T00:00:00.000Z' }], 'updateProject must read back secrets');
+    restoreFetch();
+
+    setMockFetch(async (url, options) => {
+        assert.deepStrictEqual(JSON.parse(options.body), { preCapture: null });
+        return {
+            ok: true,
+            json: async () => ({ message: 'ok', project: { name: 'my-project', secrets: [] } })
+        };
+    });
+    await sdk.updateProject('my-project', { preCapture: null });
+    console.log('  OK: updateProject() sends preCapture, including a null to clear it, and reads back flowVersion/secrets');
+    restoreFetch();
+
     console.log('All Project tests passed!\n');
 }
 

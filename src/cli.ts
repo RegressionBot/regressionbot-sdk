@@ -45,6 +45,11 @@ function printPathCoverage(coverage: PathCoverage | undefined) {
     console.log(`\n🗺️  Coverage: ${coverage.checkedPaths.length} path(s) via ${coverage.source}${coverage.partial ? ' (partial)' : ''}${coverage.reason ? ` — ${coverage.reason}` : ''}`);
 }
 
+function printFlowFailure(flowFailure: { code: string; stepIndex?: number } | undefined) {
+    if (!flowFailure) return;
+    console.log(`\n⚠️  Pre-capture flow failed: ${flowFailure.code}${flowFailure.stepIndex !== undefined ? ` (step ${flowFailure.stepIndex + 1})` : ''}`);
+}
+
 /**
  * A mistake in how the command was invoked, rather than a run that worked and found
  * something. Exits 2 so CI can tell the two apart — a pipeline that treats "regressions
@@ -404,6 +409,7 @@ Waiting for completion...
 
     printChangeClusters(summary.changeClusters);
     printPathCoverage(summary.pathCoverage);
+    printFlowFailure(summary.flowFailure);
     printIntent(summary);
     printUsage(summary.usage);
 
@@ -461,6 +467,7 @@ Errors: ${summary.errorCount}
 
     printChangeClusters(summary.changeClusters);
     printPathCoverage(summary.pathCoverage);
+    printFlowFailure(summary.flowFailure);
     printIntent(summary);
     printUsage(summary.usage);
 

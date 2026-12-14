@@ -23,6 +23,45 @@ export interface EnvGate {
 }
 
 /** How a project's baseline advances between runs. Absent means `approved`. */
+/** A `click`/`type`/`wait`/`scroll` pre-capture step's target: a CSS selector, or visible text. */
+export type PreCaptureStepTarget = { css: string } | { text: string };
+
+/** One step of a {@link PreCaptureFlow}, run by the worker before a page capture. */
+export type PreCaptureStep =
+    | { action: 'goto'; url: string }
+    | { action: 'click'; target: PreCaptureStepTarget }
+    | { action: 'type'; target: PreCaptureStepTarget; text: string }
+    | { action: 'press'; key: string; target?: PreCaptureStepTarget }
+    | { action: 'wait'; target: PreCaptureStepTarget }
+    | { action: 'wait'; ms: number }
+    | { action: 'scroll'; target?: PreCaptureStepTarget; y?: number };
+
+/**
+ * Up to 20 browser steps the worker runs before every page capture, for example to sign in. A
+ * `type` step's text may reference a secret as the literal string `{{secret.NAME}}` (see
+ * {@link SecretSummary}); there is no interpolation. Off (rejected) where the pre-capture
+ * control plane is unavailable — prod and its standby always refuse it.
+ */
+export interface PreCaptureFlow {
+    steps: PreCaptureStep[];
+    /** Per step, in ms. Default 10000, max 15000. */
+    stepTimeoutMs?: number;
+    /** For the whole flow, in ms. Default 90000, clamped to 150000 and the worker's remaining time. */
+    totalBudgetMs?: number;
+    /** Extra exact hostnames (https only, no wildcards; at most 10) a `goto` may target besides the project's own origins. */
+    allowedHosts?: string[];
+}
+
+/**
+ * A secret a `preCapture` flow's `type` step can reference as `{{secret.NAME}}`. Values are
+ * write-only — the API never returns them, only each secret's name and when it was last set.
+ */
+export interface SecretSummary {
+    /** `^[A-Z][A-Z0-9_]{0,63}$`. */
+    name: string;
+    updatedAt: string;
+}
+
 export type BaselinePolicy = 'approved' | 'rolling';
 
 /** Frequency at which a project runs unattended. */
@@ -93,6 +132,12 @@ export interface ProjectConfig {
     environment?: string;
     /** Live-vs-live projects only: which environment `baseOrigin` is. */
     baseEnvironment?: string;
+    /** This project's pre-capture flow, if it has one. Absent when none is set. */
+    preCapture?: PreCaptureFlow;
+    /** First 12 hex of sha256 of the canonical `preCapture` flow. Absent when the project has no flow. */
+    flowVersion?: string;
+    /** Names and update times of secrets this project's `preCapture` steps can reference. Empty when none are set. */
+    secrets?: SecretSummary[];
     createdAt: string;
     updatedAt: string;
     lastRunAt?: string;
@@ -196,6 +241,12 @@ export interface ProjectConfigUpdate {
     environment?: string | null;
     /** Live-vs-live projects only, which environment `baseOrigin` is. Same rules as `environment`. */
     baseEnvironment?: string | null;
+    /**
+     * Set or replace this project's pre-capture flow. Pass null to remove it. Changing a step
+     * invalidates stored baselines; re-sending the identical flow does not. Rejected where the
+     * pre-capture control plane is unavailable (prod and its standby).
+     */
+    preCapture?: PreCaptureFlow | null;
 }
 
 export interface VRConfig {
@@ -584,6 +635,10 @@ export interface JobStatus {
     environment?: string;
     /** Live-vs-live runs only: the environment of the base origin. Absent otherwise. */
     baseEnvironment?: string;
+    /** The project's pre-capture flow version when this run started. Absent when the project had no flow. */
+    flowVersion?: string;
+    /** Present when the run failed because its pre-capture flow did. `stepIndex` is absent for a failure not tied to one step. */
+    flowFailure?: { code: string; stepIndex?: number };
     /**
      * Terminal states are COMPLETED, APPROVED, RESOLVED and FAILED. APPROVED means every page
      * carrying a diff was approved; RESOLVED means they were all decided and at least one was
@@ -628,6 +683,10 @@ export interface JobSummary {
     environment?: string;
     /** Live-vs-live runs only: the environment of the base origin. Absent otherwise. */
     baseEnvironment?: string;
+    /** The project's pre-capture flow version when this run started. Absent when the project had no flow. */
+    flowVersion?: string;
+    /** Present when the run failed because its pre-capture flow did. `stepIndex` is absent for a failure not tied to one step. */
+    flowFailure?: { code: string; stepIndex?: number };
     /** `low` on a low-fidelity run. Absent means high. */
     fidelity?: 'low';
     /** On a low-fidelity run: what it compared and what it did not look at. Quote it with a quiet result. */
