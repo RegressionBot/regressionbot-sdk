@@ -28,6 +28,47 @@ export type BaselinePolicy = 'approved' | 'rolling';
 /** Frequency at which a project runs unattended. */
 export type ProjectSchedule = 'daily' | 'weekly';
 
+/** Where a pre-capture step acts: a CSS selector or visible text. Max 300 characters. */
+export type PreCaptureTarget = { css: string } | { text: string };
+
+/**
+ * One step of a pre-capture flow. `goto` is https only and must stay on the project's origins
+ * or the flow's `allowedHosts`. A `type` step's `text` is a literal or exactly one
+ * `{{secret.NAME}}` reference; a literal typed into a password-like field is rejected.
+ */
+export type PreCaptureStep =
+    | { action: 'goto'; url: string }
+    | { action: 'click'; target: PreCaptureTarget }
+    | { action: 'type'; target: PreCaptureTarget; text: string }
+    | { action: 'press'; key: string; target?: PreCaptureTarget }
+    | { action: 'wait'; target: PreCaptureTarget }
+    | { action: 'wait'; ms: number }
+    | { action: 'scroll'; target?: PreCaptureTarget; y?: number };
+
+/** Steps run before each page is captured, such as signing in. Up to 20 steps; the first is a `goto`. */
+export interface PreCaptureFlow {
+    steps: PreCaptureStep[];
+    /** Per-step timeout in milliseconds. Default 10000, max 15000. */
+    stepTimeoutMs?: number;
+    /** Whole-flow budget in milliseconds. Default 90000, max 150000. */
+    totalBudgetMs?: number;
+    /** Extra exact hostnames the flow may visit, such as an identity provider. https only, no wildcards, max 10. */
+    allowedHosts?: string[];
+}
+
+/** A stored pre-capture secret as the API lists it. The value is never returned. */
+export interface SecretSummary {
+    name: string;
+    updatedAt: string;
+}
+
+/** Why a run's pre-capture flow failed. The message is the job's `error`. */
+export interface FlowFailure {
+    code: 'STEP_FAILED' | 'FLOW_BUDGET' | 'SECRET_UNAVAILABLE' | 'SECRET_ECHOED' | 'DOMAIN_BLOCKED' | 'SIGNIN_DETECTED' | 'FLOWS_DISABLED';
+    /** 1-based step number, when a step failed. */
+    stepIndex?: number;
+}
+
 /**
  * A saved project as the API returns it.
  *
@@ -93,6 +134,12 @@ export interface ProjectConfig {
     environment?: string;
     /** Live-vs-live projects only: which environment `baseOrigin` is. */
     baseEnvironment?: string;
+    /** Steps run before each page is captured. Absent when the project has no flow. */
+    preCapture?: PreCaptureFlow;
+    /** Identifies the stored flow; changes when a step changes. Absent when the project has no flow. */
+    flowVersion?: string;
+    /** The names and update times of the project's pre-capture secrets. Values are write-only and never returned. */
+    secrets?: SecretSummary[];
     createdAt: string;
     updatedAt: string;
     lastRunAt?: string;
@@ -196,6 +243,12 @@ export interface ProjectConfigUpdate {
     environment?: string | null;
     /** Live-vs-live projects only, which environment `baseOrigin` is. Same rules as `environment`. */
     baseEnvironment?: string | null;
+    /**
+     * Steps to run before each page is captured, such as signing in. Pass null to remove.
+     * Needs an org admin and a stage where flows are enabled. Changing a step resets baselines;
+     * re-sending the same flow does not. Secrets are set through a one-time link, never here.
+     */
+    preCapture?: PreCaptureFlow | null;
 }
 
 export interface VRConfig {
@@ -578,6 +631,10 @@ export interface QuotaExceededBody {
 
 export interface JobStatus {
     jobId: string;
+    /** The project's pre-capture flow version when the run started. Absent when the project has no flow. */
+    flowVersion?: string;
+    /** Present when the run failed because its pre-capture flow did. */
+    flowFailure?: FlowFailure;
     /** Present when the usage meter could be read. Needs API 2.10.0 or later. */
     usage?: UsageBlock;
     /** The project's environment when the run started. A label only. Absent when the project has none. */
@@ -622,6 +679,10 @@ export interface JobStatus {
 
 export interface JobSummary {
     jobId: string;
+    /** The project's pre-capture flow version when the run started. Absent when the project has no flow. */
+    flowVersion?: string;
+    /** Present when the run failed because its pre-capture flow did. */
+    flowFailure?: FlowFailure;
     /** Present when the usage meter could be read. Needs API 2.10.0 or later. */
     usage?: UsageBlock;
     /** The project's environment when the run started. A label only. Absent when the project has none. */
