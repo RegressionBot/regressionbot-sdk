@@ -38,6 +38,18 @@ npm install @regressionbot/sdk
 
 ## Migration from 1.x
 
+### 2.14.0
+
+Needs an API release with pre-capture flows. On an older API the new fields are never sent.
+
+- **`updateProject()` accepts `preCapture`** — the steps to run before each page is captured,
+  such as signing in (`PreCaptureFlow`). Pass `null` to remove it. Secrets a flow types are
+  referenced as `{{secret.NAME}}` and set through a one-time link, never through the SDK.
+- **`getProject()` and `updateProject()` return `preCapture`, `flowVersion` and `secrets`** —
+  the stored flow, its version, and the names and update times of its secrets (never values).
+- **`JobStatus` and `JobSummary` carry `flowVersion` and `flowFailure`** — the flow version a run
+  used and, when the flow is why the run failed, a `code` and the 1-based `stepIndex`.
+
 ### 2.13.0
 
 Needs an API release that accepts `triggeredBy` on a project run. On an older API the field is
