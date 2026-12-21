@@ -64,9 +64,52 @@ export interface SecretSummary {
 
 /** Why a run's pre-capture flow failed. The message is the job's `error`. */
 export interface FlowFailure {
-    code: 'STEP_FAILED' | 'FLOW_BUDGET' | 'SECRET_UNAVAILABLE' | 'SECRET_ECHOED' | 'DOMAIN_BLOCKED' | 'SIGNIN_DETECTED' | 'FLOWS_DISABLED';
+    code: 'STEP_FAILED' | 'FLOW_BUDGET' | 'SECRET_UNAVAILABLE' | 'SECRET_ECHOED' | 'DOMAIN_BLOCKED' | 'SIGNIN_DETECTED' | 'FLOWS_DISABLED' | 'ORIGIN_MISMATCH';
     /** 1-based step number, when a step failed. */
     stepIndex?: number;
+}
+
+/** A structural fallback for re-locating an ignore rule's target if its selector stops matching. */
+export interface IgnoreRuleStructuralFallback {
+    id?: string;
+    testId?: string;
+    tagName: string;
+    classes?: string[];
+    landmark?: string;
+}
+
+/** A non-blocking review warning on an ignore rule, raised when its ignored area changed shape. */
+export interface IgnoreRuleWarning {
+    kind: 'expanded' | 'gained_money' | 'gained_interactive';
+    message: string;
+    at: string;
+}
+
+/**
+ * A per-page post-diff ignore rule: an area excluded from regression detection after the
+ * comparison runs, so it never hides pixels at capture time and never invalidates baselines.
+ * Max 5 per page, 20 per project. Read-only here — managed via dedicated admin endpoints, not
+ * updateProject().
+ */
+export interface IgnoreRule {
+    id: string;
+    /** Normalized pathname, e.g. `/pricing` or `/`. */
+    path: string;
+    /** Verified CSS selector scoped to a single area on the page. */
+    selector: string;
+    /** Plain-English label shown in confirmation and Project Settings. */
+    label: string;
+    structuralFallback: IgnoreRuleStructuralFallback;
+    hadMoneyOrInteractive?: boolean;
+    createdBy: string;
+    createdAt: string;
+    lastMatchedAt?: string;
+    /** Consecutive runs where the rule matched 0 elements on its page; >= 3 surfaces "No longer matches". */
+    consecutiveMisses?: number;
+    /** Area in CSS px^2 recorded when created or first matched, for >2.5x expansion detection. */
+    baselineArea?: number;
+    /** Non-blocking review warning when the ignored area expands >2.5x or newly contains a price/button. */
+    lastWarning?: IgnoreRuleWarning;
 }
 
 /**
@@ -87,6 +130,8 @@ export interface ProjectConfig {
     masks?: string[];
     /** CSS injected before screenshotting, to hide dynamic widgets. Max 4096 characters. */
     customCss?: string;
+    /** When true, allows Google Tag Manager (googletagmanager.com) during capture while keeping analytics beacons blocked. */
+    allowTagManagers?: boolean;
     /** `low` when the project captures in low fidelity by default. Absent means high. */
     fidelity?: 'low';
     /** Presence flag only — the stored credential is never returned. */
@@ -140,6 +185,14 @@ export interface ProjectConfig {
     flowVersion?: string;
     /** The names and update times of the project's pre-capture secrets. Values are write-only and never returned. */
     secrets?: SecretSummary[];
+    /** Extra HTTPS preview hostnames (or single-app wildcards like `*.d123abc.amplifyapp.com`) authorized to use this project's stored `testAuth` credentials or `preCapture` flow. */
+    allowedPreviewHosts?: string[];
+    /** Per-project email recipients for scheduled alerts (up to 10). Falls back to org owners when unset. */
+    alertRecipients?: string[];
+    /** Addresses that opted out of alerts for this project (normalized email -> ISO timestamp). */
+    unsubscribedAlertRecipients?: Record<string, string>;
+    /** Per-page post-diff ignore rules. Max 5 per page, 20 per project. Managed via dedicated admin endpoints, not updateProject(). */
+    ignoreRules?: IgnoreRule[];
     createdAt: string;
     updatedAt: string;
     lastRunAt?: string;
@@ -176,6 +229,8 @@ export interface ProjectConfigUpdate {
     masks?: string[];
     /** Max 4096 characters. */
     customCss?: string;
+    /** When true, allows Google Tag Manager (googletagmanager.com) during capture while keeping analytics beacons blocked. */
+    allowTagManagers?: boolean;
     /**
      * The fidelity this project's runs capture at unless a run says otherwise. `high`
      * (default) clears it. `low` needs the project's `baseOrigin`. Low fidelity stores no
@@ -249,6 +304,22 @@ export interface ProjectConfigUpdate {
      * re-sending the same flow does not. Secrets are set through a one-time link, never here.
      */
     preCapture?: PreCaptureFlow | null;
+    /**
+     * Per-project email recipients for scheduled alerts, up to 10. `undefined` leaves this
+     * untouched; `null` or `[]` clears custom recipients and falls back to org owners.
+     */
+    alertRecipients?: string[] | null;
+    /**
+     * Re-subscribes these addresses, undoing one-click unsubscribe. Write-only — setting
+     * `alertRecipients` does not clear suppression on its own.
+     */
+    resubscribeAlertRecipients?: string[];
+    /**
+     * Extra HTTPS preview hostnames (or single-app wildcards like `*.d123abc.amplifyapp.com`)
+     * authorized to use this project's stored `testAuth` credentials or `preCapture` flow.
+     * Max 5. Pass null to clear.
+     */
+    allowedPreviewHosts?: string[] | null;
 }
 
 export interface VRConfig {

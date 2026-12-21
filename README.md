@@ -553,6 +553,18 @@ const job = await rb
   .run();
 ```
 
+Analytics beacons are blocked during capture by default. `.allowTagManagers()` lets Google
+Tag Manager (googletagmanager.com) through while still blocking the rest — useful when a
+site's layout depends on something GTM injects.
+
+```typescript
+const job = await rb
+  .test('https://preview.myapp.com')
+  .forProject('my-app-web')
+  .allowTagManagers()
+  .run();
+```
+
 ### Progress Tracking
 
 `waitForCompletion` returns on `COMPLETED`, `APPROVED` or `RESOLVED`, and throws on
@@ -638,6 +650,9 @@ const summary = await job.getSummary();
 console.log(`Score: ${summary.overallScore}/100`);
 ```
 
+A project's post-diff ignore rules (`project.ignoreRules`) are read-only here — they're
+set up and managed from the dashboard, not through `updateProject()`.
+
 ### Environment Gates
 
 If an origin sits behind basic auth, a bypass header, or a session cookie, store the
@@ -660,6 +675,48 @@ await rb.updateProject('marketing-site-v2', { testAuth: null });
 
 Setting or clearing a gate credential invalidates the stored baselines, since it changes
 what the capture can reach.
+
+A gated project can also authorize extra preview hostnames — such as a wildcard like
+`*.d123abc.amplifyapp.com` — to use the stored `testAuth` credential or `preCapture` flow,
+for CI preview deploys that get a fresh subdomain every run:
+
+```typescript
+await rb.updateProject('marketing-site-v2', {
+  allowedPreviewHosts: ['*.d123abc.amplifyapp.com'],
+});
+
+// Clear it
+await rb.updateProject('marketing-site-v2', { allowedPreviewHosts: null });
+```
+
+Up to 5 hosts. Not a capture setting, so changing it never invalidates baselines. A run
+whose target origin isn't the project's `testOrigin`, `baseOrigin`, or an allowed preview
+host fails with `flowFailure.code: 'ORIGIN_MISMATCH'`.
+
+### Alerts
+
+Scheduled runs and health checks can email specific people instead of falling back to
+organization owners:
+
+```typescript
+await rb.updateProject('marketing-site-v2', {
+  alertRecipients: ['team@example.com', 'oncall@example.com'],
+});
+
+// Clear custom recipients and fall back to org owners
+await rb.updateProject('marketing-site-v2', { alertRecipients: null });
+```
+
+Anyone can opt out of a project's alerts with a one-click unsubscribe link in the email;
+`getProject()`/`listProjects()` report who has via `unsubscribedAlertRecipients`
+(email → when). Re-subscribe an address with `resubscribeAlertRecipients` — editing
+`alertRecipients` alone does not clear the suppression:
+
+```typescript
+await rb.updateProject('marketing-site-v2', {
+  resubscribeAlertRecipients: ['team@example.com'],
+});
+```
 
 ### Scheduled Checks
 
