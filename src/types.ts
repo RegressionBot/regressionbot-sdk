@@ -64,9 +64,62 @@ export interface SecretSummary {
 
 /** Why a run's pre-capture flow failed. The message is the job's `error`. */
 export interface FlowFailure {
-    code: 'STEP_FAILED' | 'FLOW_BUDGET' | 'SECRET_UNAVAILABLE' | 'SECRET_ECHOED' | 'DOMAIN_BLOCKED' | 'SIGNIN_DETECTED' | 'FLOWS_DISABLED';
+    code: 'STEP_FAILED' | 'FLOW_BUDGET' | 'SECRET_UNAVAILABLE' | 'SECRET_ECHOED' | 'DOMAIN_BLOCKED' | 'SIGNIN_DETECTED' | 'FLOWS_DISABLED' | 'ORIGIN_MISMATCH';
     /** 1-based step number, when a step failed. */
     stepIndex?: number;
+}
+
+/** How to find an ignored element again if its `selector` stops matching. */
+export interface IgnoreRuleStructuralFallback {
+    id?: string;
+    testId?: string;
+    tagName: string;
+    classes?: string[];
+    landmark?: string;
+}
+
+/** A non-blocking warning on an ignore rule. */
+export interface IgnoreRuleWarning {
+    /** `expanded`: the ignored area grew more than 2.5x. `gained_money` / `gained_interactive`: it now holds a price, or a button or link. */
+    kind: 'expanded' | 'gained_money' | 'gained_interactive';
+    message: string;
+    at: string;
+}
+
+/**
+ * A saved per-page ignore rule: an area of one page whose changes are filtered out after the
+ * diff. Rules never invalidate baselines. Read-only here; they are managed from the dashboard.
+ */
+export interface IgnoreRule {
+    id: string;
+    /** Normalized pathname, e.g. `/pricing` or `/`. */
+    path: string;
+    /** Verified CSS selector scoped to a single area on the page. */
+    selector: string;
+    /** Plain-English label. */
+    label: string;
+    structuralFallback: IgnoreRuleStructuralFallback;
+    hadMoneyOrInteractive?: boolean;
+    createdBy: string;
+    createdAt: string;
+    lastMatchedAt?: string;
+    /** Consecutive runs where the rule matched no element on its page. */
+    consecutiveMisses?: number;
+    /** Area in CSS px² recorded when created or first matched. */
+    baselineArea?: number;
+    lastWarning?: IgnoreRuleWarning;
+}
+
+/** What a page's ignore rules did on one result. */
+export interface ResultIgnoredSummary {
+    /** Rules evaluated on this page. */
+    activeRules: number;
+    /** Changes dropped because they fell inside an ignored area. */
+    ignoredChanges: number;
+    matchedRuleIds: string[];
+    unmatchedRuleIds: string[];
+    warnings?: Array<{ ruleId: string; kind: IgnoreRuleWarning['kind']; message: string }>;
+    ruleStats?: Record<string, { area: number; hasMoney: boolean; hasInteractive: boolean }>;
 }
 
 /**
@@ -87,12 +140,19 @@ export interface ProjectConfig {
     masks?: string[];
     /** CSS injected before screenshotting, to hide dynamic widgets. Max 4096 characters. */
     customCss?: string;
+    /** `true` when capture loads Google Tag Manager (googletagmanager.com) while analytics beacons stay blocked. Absent means false. */
+    allowTagManagers?: boolean;
     /** `low` when the project captures in low fidelity by default. Absent means high. */
     fidelity?: 'low';
     /** Presence flag only — the stored credential is never returned. */
     testAuth?: { configured: true };
     /** Presence flag only — the stored credential is never returned. */
     baseAuth?: { configured: true };
+    /**
+     * Extra HTTPS preview hostnames (or single-app wildcards such as `*.d123abc.amplifyapp.com`)
+     * authorized to receive this project's `testAuth` credentials or `preCapture` flow.
+     */
+    allowedPreviewHosts?: string[];
     /** Pages captured in parallel, 1–20. Absent means the API's default of 4. */
     concurrency?: number;
     /** @deprecated Fed only the screenshot-reading AI, which DOM-engine results (2026-09-28 on) never reach. No longer in the dashboard. */
@@ -134,6 +194,15 @@ export interface ProjectConfig {
     environment?: string;
     /** Live-vs-live projects only: which environment `baseOrigin` is. */
     baseEnvironment?: string;
+    /**
+     * Email recipients for this project's alerts (up to 10). Absent means alerts go to the
+     * organization's owners.
+     */
+    alertRecipients?: string[];
+    /** Addresses that opted out of this project's alerts, as normalized email → ISO timestamp. Absent when none have. */
+    unsubscribedAlertRecipients?: Record<string, string>;
+    /** Per-page post-diff ignore rules. At most 5 per page and 20 per project. Absent when none. */
+    ignoreRules?: IgnoreRule[];
     /** Steps run before each page is captured. Absent when the project has no flow. */
     preCapture?: PreCaptureFlow;
     /** Identifies the stored flow; changes when a step changes. Absent when the project has no flow. */
@@ -177,6 +246,11 @@ export interface ProjectConfigUpdate {
     /** Max 4096 characters. */
     customCss?: string;
     /**
+     * Load Google Tag Manager (googletagmanager.com) during capture while analytics beacons
+     * stay blocked. `false` clears it. Changing it invalidates the stored baselines.
+     */
+    allowTagManagers?: boolean;
+    /**
      * The fidelity this project's runs capture at unless a run says otherwise. `high`
      * (default) clears it. `low` needs the project's `baseOrigin`. Low fidelity stores no
      * baseline, so changing it invalidates nothing.
@@ -186,6 +260,20 @@ export interface ProjectConfigUpdate {
     testAuth?: EnvGate | null;
     /** Credentials for the base origin's environment gate. Pass null to clear. */
     baseAuth?: EnvGate | null;
+    /**
+     * Extra HTTPS preview hostnames (or single-app wildcards such as `*.d123abc.amplifyapp.com`)
+     * authorized to receive the stored `testAuth` credentials or `preCapture` flow. Pass null or
+     * an empty array to clear. Does not invalidate baselines.
+     */
+    allowedPreviewHosts?: string[] | null;
+    /**
+     * Who gets this project's alert emails: any valid addresses, up to 10, trimmed, lower-cased
+     * and de-duplicated. Pass null or an empty array to fall back to the organization's owners.
+     * Does not invalidate baselines.
+     */
+    alertRecipients?: string[] | null;
+    /** Addresses to turn alerts back on for after they unsubscribed (see `ProjectConfig.unsubscribedAlertRecipients`). */
+    resubscribeAlertRecipients?: string[];
     /**
      * Pages captured in parallel, 1–20. Rejected outside that range. Leave it unset to
      * take the API's default of 4 — the load lands on the site being captured.
@@ -470,8 +558,8 @@ export interface RegressionbotSummaryItem {
  */
 export interface PageResult {
     url: string;
-    /** Whether the capture and comparison succeeded. */
-    status: 'SUCCESS' | 'ERROR';
+    /** Whether the capture and comparison succeeded. `FLOW_FAILED`: the project's pre-capture flow failed before this page could be captured. */
+    status: 'SUCCESS' | 'ERROR' | 'FLOW_FAILED';
     /**
      * `low` on a low-fidelity result: no screenshot was taken, and only content changes
      * count. `currentUrl` and `baselineUrl` are pictures drawn from the page copies on a
@@ -586,6 +674,10 @@ export interface PageResult {
      * and equals `currentUrl`. It still opens the inspect view with the document diff.
      */
     diffUrl: string | null;
+    /** What this page's ignore rules did. Absent when the page has no rules. */
+    ignoredSummary?: ResultIgnoredSummary;
+    /** Number of active ignore rules evaluated on this page. */
+    ignoredAreasCount?: number;
 }
 
 export interface JobProgress {
@@ -653,6 +745,8 @@ export interface JobStatus {
      */
     summaryStatus: SummaryStatus;
     error: string | null;
+    /** Pages that failed to capture or compare, once counted. */
+    errorCount?: number;
     progress: JobProgress;
     /** The project whose configuration this run used, when it had one. */
     project?: string;
@@ -673,6 +767,10 @@ export interface JobStatus {
     /** Page-checks the run made, and how many finished. Mirrors `progress`. */
     totalUrls?: number;
     completedCount?: number;
+    /** The intent this run was given, echoed back. Absent when it had none. */
+    runContext?: RunContext;
+    /** Ignored areas across the checked pages in this run, counted once each. */
+    ignoredAreasCount?: number;
     /** Partial or complete results. Fills in as workers finish. */
     results: PageResult[];
 }
@@ -715,6 +813,8 @@ export interface JobSummary {
      */
     newPageCount: number;
     errorCount: number;
+    /** Ignored areas across the checked pages in this run, counted once each. */
+    ignoredAreasCount?: number;
     /** Pages where a visual regression was detected. */
     regressions: PageResult[];
     /** Pages that matched the baseline. */

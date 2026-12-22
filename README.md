@@ -38,6 +38,31 @@ npm install @regressionbot/sdk
 
 ## Migration from 1.x
 
+### 2.15.0
+
+Needs the current API release. On an older API the new fields are absent, and `allowTagManagers`,
+`alertRecipients`, `resubscribeAlertRecipients` and `allowedPreviewHosts` are ignored or rejected.
+
+- **`updateProject()` accepts `allowTagManagers`** — load Google Tag Manager during capture while
+  analytics beacons stay blocked. Changing it resets baselines. `runProject()` accepts it too, and
+  `JobBuilder` has `.allowTagManagers()`; on a saved project the value must match the saved one.
+- **`updateProject()` accepts `alertRecipients`** — up to 10 addresses that get the project's alert
+  emails instead of the organization's owners. Pass `null` or `[]` to go back to the owners.
+  `resubscribeAlertRecipients` turns alerts back on for addresses that unsubscribed. Neither resets
+  baselines.
+- **`updateProject()` accepts `allowedPreviewHosts`** — extra HTTPS preview hosts (or single-app
+  wildcards such as `*.d123abc.amplifyapp.com`) allowed to receive the stored `testAuth` or
+  `preCapture`. Pass `null` or `[]` to clear. Needs an org admin.
+- **`getProject()` and `updateProject()` return `allowTagManagers`, `allowedPreviewHosts`,
+  `alertRecipients`, `unsubscribedAlertRecipients` and `ignoreRules`** — `ignoreRules` are the
+  per-page areas filtered out after the diff (`IgnoreRule`); they are managed from the dashboard.
+- **Results carry `ignoredSummary` and `ignoredAreasCount`**, and `JobStatus` and `JobSummary` carry
+  a run-wide `ignoredAreasCount` — what a page's ignore rules dropped (`ResultIgnoredSummary`).
+- **A result's `status` can be `FLOW_FAILED`** when the pre-capture flow failed before the page could
+  be captured, and a `FlowFailure` `code` can be `ORIGIN_MISMATCH`.
+- **`JobStatus` carries `errorCount` and `runContext`** — the failed-page count and the intent the
+  run was given.
+
 ### 2.14.0
 
 Needs an API release with pre-capture flows. On an older API the new fields are never sent.

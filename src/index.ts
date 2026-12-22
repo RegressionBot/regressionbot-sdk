@@ -22,6 +22,10 @@ import {
     PreCaptureTarget,
     SecretSummary,
     FlowFailure,
+    IgnoreRule,
+    IgnoreRuleStructuralFallback,
+    IgnoreRuleWarning,
+    ResultIgnoredSummary,
     ProjectSchedule,
     ProjectConfigUpdate,
     ProjectUpdateResult,
@@ -76,6 +80,10 @@ export type {
     PreCaptureTarget,
     SecretSummary,
     FlowFailure,
+    IgnoreRule,
+    IgnoreRuleStructuralFallback,
+    IgnoreRuleWarning,
+    ResultIgnoredSummary,
     ProjectSchedule,
     ProjectConfigUpdate,
     ProjectUpdateResult,
@@ -167,6 +175,8 @@ export class RegressionBot {
             masks?: string[];
             /** CSS injected before screenshotting. Max 4096 characters. */
             customCss?: string;
+            /** Load Google Tag Manager during capture while analytics beacons stay blocked. Must match the saved project value. */
+            allowTagManagers?: boolean;
             concurrency?: number;
             /** Automatically promote all captures to baselines. When the run carries an intent (`runContext`), auto-approve fires only if every changed page has an AI verdict (a page skipped under `aiSummaryThreshold` counts as having none); otherwise the run is held for review. */
             autoApprove?: boolean;
@@ -255,6 +265,7 @@ export class JobBuilder {
         concurrency?: number;
         masks?: string[];
         customCss?: string;
+        allowTagManagers?: boolean;
         /** Automatically promote all captures to baselines. When the run carries an intent (`runContext`), auto-approve fires only if every changed page has an AI verdict (a page skipped under `aiSummaryThreshold` counts as having none); otherwise the run is held for review. */
         autoApprove?: boolean;
         runContext?: RunContext;
@@ -344,6 +355,16 @@ export class JobBuilder {
     }
 
     /**
+     * Load Google Tag Manager (googletagmanager.com) during capture while analytics beacons
+     * stay blocked. For a saved project the value is compared against the project's, like
+     * every capture field.
+     */
+    public allowTagManagers(val: boolean = true): this {
+        this.manifest.allowTagManagers = val;
+        return this;
+    }
+
+    /**
      * Describe what this run is testing — commit, PR, expected changes — so
      * RegressionBot can judge whether each change was intentional.
      * Merges with anything set by an earlier call.
@@ -387,6 +408,7 @@ export class JobBuilder {
             autoApprove: this.manifest.autoApprove,
             masks: this.manifest.masks,
             customCss: this.manifest.customCss,
+            allowTagManagers: this.manifest.allowTagManagers,
             runContext: this.manifest.runContext,
             fidelity: this.manifest.fidelity
         };
