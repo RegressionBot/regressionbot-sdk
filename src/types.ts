@@ -637,6 +637,12 @@ export interface PageResult {
     triagedBy?: string;
     /** The verdict's decision at the moment of the click; null when the page had none. */
     triagedVerdict?: VerdictDecision | null;
+    /**
+     * How the decision was made. `page`: this page was decided itself. `bulk`: it was approved with
+     * the whole job or through `where`, so nobody may have looked at it. `auto`: a preview run was
+     * approved automatically. Absent on decisions made before 2026-12-21.
+     */
+    triagedVia?: 'page' | 'bulk' | 'auto';
     /** Optional, from the person, when their action disagreed with the verdict. */
     triageNote?: string;
     /**
@@ -1054,6 +1060,8 @@ export interface ApproveResult {
     approvedUrlsCount: number;
     /** With `where` only: changed pages left pending because their verdict was outside the list or absent. */
     skippedUrlsCount?: number;
+    /** Whole job only: pages left alone because someone had already rejected them. Their baselines did not move. */
+    rejectedUrlsCount?: number;
     /** Present when some captures could not be promoted. */
     failedCount?: number;
     /** Pages skipped because another job updated their baseline first. */
