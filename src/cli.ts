@@ -487,6 +487,11 @@ async function approveJob(jobId: string, decision?: VerdictDecision[]) {
         console.log(`Approving every page in job: ${jobId}...`);
         const res = await job.approve();
         console.log(`Success! ${res.message}`);
+        // Pages already rejected by someone keep their baseline — approving the rest of the
+        // job does not undo a rejection.
+        if (res.rejectedUrlsCount) {
+            console.log(`${res.rejectedUrlsCount} page(s) stayed rejected: their baselines did not move.`);
+        }
         return;
     }
     console.log(`Approving pages the verdict called ${decision.join(' or ')} in job: ${jobId}...`);

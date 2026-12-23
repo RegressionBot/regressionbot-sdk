@@ -62,6 +62,12 @@ Needs the current API release. On an older API the new fields are absent, and `a
   be captured, and a `FlowFailure` `code` can be `ORIGIN_MISMATCH`.
 - **`JobStatus` carries `errorCount` and `runContext`** — the failed-page count and the intent the
   run was given.
+- **`approve()` can return `rejectedUrlsCount`** — whole-job approve only: pages left alone
+  because someone had already rejected them. Their baselines did not move, and the job ends
+  `RESOLVED` rather than `APPROVED`.
+- **A page's triage fields gain `triagedVia`** — `'page'` when it was decided on its own,
+  `'bulk'` when it was swept up with the whole job or through `where`, `'auto'` on a preview
+  run's automatic approval. Absent on decisions made before this field existed.
 
 ### 2.14.0
 

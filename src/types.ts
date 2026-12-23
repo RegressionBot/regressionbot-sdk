@@ -640,6 +640,12 @@ export interface PageResult {
     /** Optional, from the person, when their action disagreed with the verdict. */
     triageNote?: string;
     /**
+     * `page` when this page was decided itself, `bulk` when it was approved with the whole job
+     * or through `where`, `auto` when a preview run was approved automatically. Absent on
+     * decisions made before this field existed (2026-12-21).
+     */
+    triagedVia?: 'page' | 'bulk' | 'auto';
+    /**
      * The exact edits the engine computed from the two documents — element, text before,
      * text after, changed styles. Absent when the DOM comparison could not run on the page,
      * which is not the same as nothing having changed.
@@ -1054,6 +1060,11 @@ export interface ApproveResult {
     approvedUrlsCount: number;
     /** With `where` only: changed pages left pending because their verdict was outside the list or absent. */
     skippedUrlsCount?: number;
+    /**
+     * Whole job only: pages left alone because someone had already rejected them. Their
+     * baselines did not move; the job ends `RESOLVED` rather than `APPROVED`. Added 2026-12-21.
+     */
+    rejectedUrlsCount?: number;
     /** Present when some captures could not be promoted. */
     failedCount?: number;
     /** Pages skipped because another job updated their baseline first. */
