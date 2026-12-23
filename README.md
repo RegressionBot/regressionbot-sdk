@@ -38,6 +38,16 @@ npm install @regressionbot/sdk
 
 ## Migration from 1.x
 
+### 2.16.0
+
+Needs the current API release. On an older API the new fields are absent.
+
+- **A result's `triagedVia` says how a page was decided** — `page` when it was approved or rejected
+  on its own, `bulk` when it was approved with the whole job or through `where`, `auto` when a
+  preview run was approved automatically.
+- **`approve()` on a whole job returns `rejectedUrlsCount`** — the pages left alone because someone
+  had already rejected them; their baselines did not move.
+
 ### 2.15.0
 
 Needs the current API release. On an older API the new fields are absent, and `allowTagManagers`,
