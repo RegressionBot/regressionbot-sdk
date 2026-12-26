@@ -47,6 +47,20 @@ Needs the current API release. On an older API the new fields are absent.
   preview run was approved automatically.
 - **`approve()` on a whole job returns `rejectedUrlsCount`** — the pages left alone because someone
   had already rejected them; their baselines did not move.
+- **Results carry `testHttpStatus` and `baseHttpStatus`** — the HTTP status the page under test (and,
+  on a live-vs-live run, the base) answered with, so a styled error page that looks loaded can be
+  told from a real 200. The `status`/`summary` commands print them next to each change.
+- **`getProject()` and `updateProject()` return `releaseNotes`** — what recent deploys said they
+  changed, judged against alongside `intent` on scheduled runs. **`updateProject()` accepts and
+  returns `expectedAdditions`** — pages expected to gain content between scheduled runs, up to 20;
+  pass `null` or `[]` to clear. Neither invalidates baselines.
+- **A change can carry `lostMainHeading`**, and its `attributes` can carry a `tag` key — a change
+  whose only edit is the element's HTML tag (`h1` to `p`, same words and look). `lostMainHeading`
+  is set when that left the page with no `h1`.
+- **`JobStatus` carries `notJudged`, `runSummary` and `runSummaryPoints`** — on a run with no
+  intent, why no page was judged and what to do next; and the same AI summary `JobSummary` already
+  carried, now while the run is still in progress. `JobStatus` also carries `cancelledAt`, set when
+  the run was cancelled.
 
 ### 2.15.0
 

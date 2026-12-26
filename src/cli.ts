@@ -13,6 +13,10 @@ function formatSummary(items: PageResult['regressionbotSummary']): string {
 
 function printRegression(r: PageResult) {
     console.log(`- ${r.url} [${r.variantName}] (Score: ${r.visualMatchScore.toFixed(2)})`);
+    if (r.testHttpStatus !== undefined || r.baseHttpStatus !== undefined) {
+        const base = r.baseHttpStatus !== undefined ? `, base ${r.baseHttpStatus}` : '';
+        console.log(`  HTTP status: ${r.testHttpStatus ?? '—'}${base}`);
+    }
     if (r.changeGroup) console.log(`  Group: ${r.changeGroup}`);
     if (r.diffUrl) console.log(`  Diff: ${r.diffUrl}`);
     if (r.verdict) {
