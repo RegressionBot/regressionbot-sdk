@@ -38,6 +38,30 @@ npm install @regressionbot/sdk
 
 ## Migration from 1.x
 
+### 2.17.0
+
+Needs the current API release. On an older API the new fields are absent, and `expectedAdditions`,
+`pullRequest` and the two new methods are ignored or rejected.
+
+- **`job.cancel()` stops a run that is still going** — comparisons for pages not yet started go
+  back to your plan. The run ends `FAILED` and `getStatus()` carries `cancelledAt`.
+- **`addReleaseNote(project, { text, commit?, deployedAt? })`** — tell a scheduled project what a
+  production deploy changed, so its next scheduled run can clear those changes. Starts no run.
+- **`updateProject()` accepts `expectedAdditions`** and **`ProjectConfig`** returns it with
+  `releaseNotes` — pages expected to gain content between scheduled runs, and the open release
+  notes.
+- **`runContext.pullRequest`** — send the same value on every push of a pull request, and a change
+  already approved or judged in an earlier run keeps its decision. A verdict then carries
+  `carriedFrom`, and on a scheduled run `clearedBy` names the release notes or expected additions
+  that cleared a page.
+- **A result's `testHttpStatus` and `baseHttpStatus`** (also on `newPages` entries) — the HTTP status
+  each side answered with, so a styled error page can be told from a real 200. The CLI prints it.
+- **A change's `attributes.tag` and `lostMainHeading`** — an element whose only edit is its HTML tag,
+  and whether that left the page with no `h1`. `hasMoney` is also set on new content cut short.
+- **`getStatus()` returns `notJudged`, `cancelledAt`, `runSummary` and `runSummaryPoints`** — why a
+  run with no intent judged nothing, when it was cancelled, and the run's AI summary while polling.
+  A result's `changeGroup: 'metadata'` now includes a page where only a link's address changed.
+
 ### 2.16.0
 
 Needs the current API release. On an older API the new fields are absent.

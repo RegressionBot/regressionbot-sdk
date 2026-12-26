@@ -45,7 +45,11 @@ import {
     RunCoverage,
     ChangeCluster,
     ChangeClusterPage,
-    PathCoverage
+    PathCoverage,
+    ReleaseNote,
+    ExpectedAddition,
+    AddReleaseResponse,
+    CancelJobResponse
 } from './types';
 import {
     sanitizeFilename,
@@ -103,7 +107,11 @@ export type {
     RunCoverage,
     ChangeCluster,
     ChangeClusterPage,
-    PathCoverage
+    PathCoverage,
+    ReleaseNote,
+    ExpectedAddition,
+    AddReleaseResponse,
+    CancelJobResponse
 };
 
 export class RegressionBot {
@@ -203,6 +211,30 @@ export class RegressionBot {
             options
         );
         return new JobHandle(this, res.jobId, res.usage);
+    }
+
+    /**
+     * Tell a scheduled project what a production deploy changed, so its next scheduled run can
+     * clear those changes instead of holding them for a person. Send it after the deploy has
+     * succeeded. It starts no run and uses no comparisons. Sending the same commit and text
+     * again changes nothing. A project keeps the newest 20 notes.
+     */
+    public async addReleaseNote(
+        projectName: string,
+        note: {
+            /** What the release changed, such as the pull request's title and description. The first 4,000 characters are kept. */
+            text: string;
+            /** Commit hash, 7-40 hex characters. */
+            commit?: string;
+            /** When it went live, within the last 30 days. Defaults to now. */
+            deployedAt?: string;
+        }
+    ): Promise<AddReleaseResponse> {
+        return this._request<AddReleaseResponse>(
+            `/project/${encodeURIComponent(projectName)}/releases`,
+            'POST',
+            note
+        );
     }
 
     /**
@@ -436,6 +468,16 @@ export class JobHandle {
 
     public async getSummary(): Promise<JobSummary> {
         return this.sdk._request<JobSummary>(`/job/${encodeURIComponent(this.jobId)}/summary`);
+    }
+
+    /**
+     * Stop a run that is still going, for example one started for a commit that has since been
+     * replaced. Comparisons for pages not yet started are returned to your plan. The run ends as
+     * `FAILED` with a `cancelledAt` time and cannot be resumed. Safe to repeat; throws if the run
+     * already finished.
+     */
+    public async cancel(): Promise<CancelJobResponse> {
+        return this.sdk._request<CancelJobResponse>(`/job/${encodeURIComponent(this.jobId)}/cancel`, 'POST');
     }
 
     /**

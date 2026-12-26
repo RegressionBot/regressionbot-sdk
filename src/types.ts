@@ -129,6 +129,41 @@ export interface ResultIgnoredSummary {
  * to updateProject() — the two differ, because gate credentials are written as
  * an {@link EnvGate} but read back only as a presence flag.
  */
+/** What a production deploy changed, so the next scheduled run can clear those changes. */
+export interface ReleaseNote {
+    id: string;
+    /** What the release changed. Shortened to 200 characters in responses. */
+    text: string;
+    commit?: string;
+    deployedAt: string;
+    receivedAt: string;
+}
+
+/** A page expected to gain content between scheduled runs. */
+export interface ExpectedAddition {
+    /** One page, exactly. Max 300 characters. Pricing, legal, security and account pages are refused. */
+    path: string;
+    /** What is expected there, 3-200 characters. */
+    what: string;
+}
+
+/** What `addReleaseNote()` returns. */
+export interface AddReleaseResponse {
+    message: string;
+    release: ReleaseNote;
+    openReleaseCount: number;
+}
+
+/** What `JobHandle.cancel()` returns. */
+export interface CancelJobResponse {
+    jobId: string;
+    status: 'FAILED';
+    cancelledAt: string;
+    message: string;
+    /** Comparisons given back to your plan: pages neither finished nor being checked when the run was cancelled. */
+    comparisonsReturned: number;
+}
+
 export interface ProjectConfig {
     name: string;
     testOrigin: string;
@@ -184,8 +219,12 @@ export interface ProjectConfig {
     startFailureAlertedAt?: string;
     /** When the scheduler last started a run. The next run is due one interval after this. */
     lastScheduledRunAt?: string;
-    /** The standing intent scheduled runs are judged against. Absent means scheduled runs are not judged. */
+    /** The standing intent scheduled runs are judged against. Without this, open release notes or expected additions, scheduled runs are not judged. */
     intent?: string;
+    /** Open release notes, newest first, text shortened to 200 characters. The next scheduled run is judged against them. Absent when there are none. */
+    releaseNotes?: ReleaseNote[];
+    /** Pages expected to gain content between scheduled runs. Absent when unset. */
+    expectedAdditions?: ExpectedAddition[];
     /**
      * Which environment `testOrigin` is: "production", "staging", "preview", "development",
      * or the team's own word. A label only, shown in emails, the dashboard and MCP; never
@@ -272,6 +311,13 @@ export interface ProjectConfigUpdate {
      * Does not invalidate baselines.
      */
     alertRecipients?: string[] | null;
+    /**
+     * Pages expected to gain content between scheduled runs, up to 20. New content on such a page,
+     * and its own entry in a menu there, can be cleared without a person; a removal, an edit to
+     * older content, a price or a form still needs one. Replaces the whole list; pass null or an
+     * empty array to clear. Does not invalidate baselines.
+     */
+    expectedAdditions?: ExpectedAddition[] | null;
     /** Addresses to turn alerts back on for after they unsubscribed (see `ProjectConfig.unsubscribedAlertRecipients`). */
     resubscribeAlertRecipients?: string[];
     /**
@@ -389,6 +435,34 @@ export interface ResultVerdict {
      * verdict: null when no standing intent covered the page.
      */
     coversIntentId?: string | null;
+    /**
+     * On an intentional verdict from a scheduled run: the release notes and expected additions
+     * that cleared the page's changes. Absent when neither did.
+     */
+    clearedBy?: Array<{
+        kind: 'release' | 'addition';
+        /** The release note's id, for kind `release`. */
+        id?: string;
+        /** The release's commit, when its note gave one. */
+        commit?: string;
+        /** When the release went live, for kind `release`. */
+        deployedAt?: string;
+        /** The page the addition was expected on, for kind `addition`. */
+        path?: string;
+        /** What was expected there, for kind `addition`. */
+        what?: string;
+    }>;
+    /**
+     * Present when this exact change was already decided in an earlier run of the same preview
+     * (see `RunContext.pullRequest`), so it was not judged again. Rejecting the page ends it.
+     */
+    carriedFrom?: {
+        /** The run where it was decided. */
+        jobId: string;
+        /** `approval` when someone approved it there; `verdict` when it was judged there. */
+        by: 'approval' | 'verdict';
+        at: string;
+    };
     /** When the decision was made. */
     judgedAt?: string;
     /** @deprecated Equal to `minConfidence`. Kept for older clients. */
@@ -487,9 +561,9 @@ export interface Change {
      * displaces a change.
      */
     label?: string;
-    /** On a move: true when the element's current text carries money or a price, however
-     *  long the text. A move has no before/after, so this is how a moved plan card or
-     *  pricing row is told from layout. */
+    /** On a move, or on new content whose text is cut short here: true when the element's
+     *  text carries money or a price, however long the text. A move has no before/after, so
+     *  this is how a moved plan card or pricing row is told from layout. */
     hasMoney?: boolean;
     /** On a move: true when the element's subtree holds a link, button or form control
      *  (a, button, input, select, textarea), so a moved list item or wrapper around one
@@ -500,9 +574,13 @@ export interface Change {
     /**
      * On an `attribute-edit`: each changed reader-facing attribute (href, alt, title,
      * aria-label, placeholder, role, type, value) as name to [before, after]. A same-origin
-     * link is compared as its path, so a preview's own host is not a change.
+     * link is compared as its path, so a preview's own host is not a change. The key `tag`, on
+     * its own, means only the element's HTML tag changed (`h1` to `p`): same words, place,
+     * size and styles.
      */
     attributes?: Record<string, StyleDelta>;
+    /** True on a tag change that left the page with no `h1`. Such a page is held for a person; any other tag change alone is not. */
+    lostMainHeading?: boolean;
     /**
      * Present as `"date"` when every changed word belongs to a date or time ("Sep 17" to
      * "Sep 23", "3 hours ago"). The edit is reported but does not count toward the page
@@ -594,8 +672,9 @@ export interface PageResult {
      * Which group this page's change belongs to — `structural`, `edited`, `metadata`,
      * `unmeasured`, `date` or `cosmetic` — so a caller can filter a run to one kind of
      * change without re-deriving the rule. The same value the digest email groups on.
-     * Present only on a page that counts as a change. `unmeasured` and `date` occur only
-     * on results from before 2026-09-28.
+     * Present only on a page that counts as a change. `metadata` includes a page where
+     * only a link's address changed. `unmeasured` and `date` occur only on results from before
+     * 2026-09-28.
      */
     changeGroup?: 'structural' | 'edited' | 'metadata' | 'unmeasured' | 'date' | 'cosmetic';
     /**
@@ -615,6 +694,13 @@ export interface PageResult {
      * not a regression. Absent otherwise. Needs API 2.10.0 or later.
      */
     isNewPage?: boolean;
+    /**
+     * HTTP status the page under test answered with. A site can serve a styled error page that
+     * looks loaded: this is how to tell. Absent on results from before 2026-12-23.
+     */
+    testHttpStatus?: number;
+    /** HTTP status the base answered with. Only on a run with a `baseOrigin`. */
+    baseHttpStatus?: number;
     /** Why the capture or comparison failed. Present when status is ERROR. */
     errorMessage?: string;
     /** Plain-English description of what visually changed, generated by RegressionBot. */
@@ -764,6 +850,14 @@ export interface JobStatus {
     createdAt: string;
     /** Whether the run carried an intent. Without one no page gets a verdict. Always computed. */
     intentProvided: boolean;
+    /** Only on a run with no intent: why no page was judged and what to do next. `url` is the project's standing intent field, when adding one is the next step. */
+    notJudged?: { text: string; url?: string };
+    /** When the run was cancelled. Its status is `FAILED`. Absent otherwise. */
+    cancelledAt?: string;
+    /** The AI summary of the whole run, as on {@link JobSummary}. Null until the run finishes, and when none was written. */
+    runSummary?: string | null;
+    /** The same summary as a list, one short sentence per change. Null exactly when `runSummary` is. */
+    runSummaryPoints?: string[] | null;
     /** Whether this run compared two live origins or one origin against a stored baseline. */
     comparisonMode?: 'live-vs-live' | 'managed';
     /** `low` on a low-fidelity run. Absent means high. */
@@ -832,7 +926,7 @@ export interface JobSummary {
      * nothing to compare, not an error. Clients that ignore this field see those pages in no
      * list, as before they existed. Needs API 2.10.0 or later.
      */
-    newPages: Array<{ url: string; variantName: string; note: string }>;
+    newPages: Array<{ url: string; variantName: string; note: string; testHttpStatus?: number; baseHttpStatus?: number }>;
     /** Pages that failed to capture or compare. */
     errors: Array<{ url: string; variantName: string; errorMessage: string }>;
     /**
@@ -920,6 +1014,13 @@ export interface RunContext {
     prTitle?: string;
     /** Markdown. Truncated to 2000 characters by the API. */
     prDescription?: string;
+    /**
+     * The pull request this run checks, max 200 characters. Send the same value on every push: a
+     * change that was approved, or judged intentional or noise, in an earlier run of the same
+     * project and pull request keeps that decision while it stays exactly the same; anything
+     * different is judged again. Without it, runs of the same testOrigin and baseOrigin are matched.
+     */
+    pullRequest?: string;
     /** Explicit list of expected visual changes. */
     expectedChanges?: string[];
     /** Files or component names changed. */
