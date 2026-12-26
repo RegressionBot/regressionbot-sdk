@@ -22,6 +22,9 @@ function printRegression(r: PageResult) {
     if (r.assessment && r.assessment.status !== 'assessed') {
         console.log(`  Assessment: ${r.assessment.status}${r.assessment.reason ? ` (${r.assessment.reason})` : ''}`);
     }
+    if (r.testHttpStatus !== undefined) {
+        console.log(`  HTTP status: ${r.testHttpStatus}${r.baseHttpStatus !== undefined ? ` (base ${r.baseHttpStatus})` : ''}`);
+    }
     const summary = formatSummary(r.regressionbotSummary);
     if (summary) console.log(`  Summary: ${summary}`);
 }
