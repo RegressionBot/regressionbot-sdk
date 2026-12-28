@@ -199,6 +199,18 @@ export interface ProjectConfig {
      * `rolling`: every completed managed run advances it, and those runs auto-approve.
      */
     baselinePolicy?: BaselinePolicy;
+    /**
+     * What a rolling run approves by itself. `track`: every changed page, with the ones its
+     * verdict did not clear flagged. Absent, or `auto`: only the pages judged as intended.
+     * A price, plan-number or pricing-page change always waits for a person regardless, and
+     * so does a page that answered 4xx/5xx. Goes back to `auto` on its own if the project
+     * stops being `rolling` or gains a `baseOrigin`.
+     */
+    approvalMode?: 'auto' | 'track';
+    /** When `approvalMode` last changed. */
+    approvalModeChangedAt?: string;
+    /** Who last changed `approvalMode`: an email address, or the id of an API key. */
+    approvalModeChangedBy?: string;
     /** Set when the project runs unattended. Absent means it only runs when triggered. */
     schedule?: ProjectSchedule;
     /**
@@ -330,6 +342,15 @@ export interface ProjectConfigUpdate {
     /** @deprecated DOM-engine results (2026-09-28 on) are summarised whenever they changed, so this floor only affects older results. */
     aiSummaryThreshold?: number;
     baselinePolicy?: BaselinePolicy;
+    /**
+     * What to do when a watched live site changes. `auto` (default): approve the changes the
+     * intent expects and ask a person about the rest. `track`: approve changes without asking,
+     * and email about the ones that weren't expected. Both always ask a person about pricing
+     * changes and pages that return an error (4xx or 5xx). Approved changes are kept for 12
+     * months. Needs `baselinePolicy: 'rolling'` and no `baseOrigin`, else rejected. Goes back
+     * to `auto` when the project stops being rolling. Does not invalidate baselines.
+     */
+    approvalMode?: 'auto' | 'track';
     /**
      * Run this project unattended at this frequency. Requires `baselinePolicy: 'rolling'`
      * on a managed project — the API rejects the combination without it, because on the
@@ -669,6 +690,11 @@ export interface PageResult {
      */
     metadataChanged?: true;
     /**
+     * Present and true when a price, a plan's number or a pricing page's content changed. On
+     * a run with an intent such a page always waits for a person, whatever its verdict.
+     */
+    priceChanged?: true;
+    /**
      * Which group this page's change belongs to — `structural`, `edited`, `metadata`,
      * `unmeasured`, `date` or `cosmetic` — so a caller can filter a run to one kind of
      * change without re-deriving the rule. The same value the digest email groups on.
@@ -813,6 +839,23 @@ export interface QuotaExceededBody {
     window?: 'trial' | 'month';
 }
 
+/**
+ * How a rolling project's own approval of this run went, counted in pages. Absent until it has
+ * happened, and on runs it does not apply to. Separate from `intentAssessment.decision`: with
+ * `approvalMode: 'track'` a run can be APPROVED while its decision is `fail`, so gate on the
+ * decision, not on this.
+ */
+export interface JobApproval {
+    /** `auto`: approved only the pages the intent expects. `track`: every changed page, flagging the ones that weren't expected. */
+    mode: 'auto' | 'track';
+    /** Changed pages approved, by the run or by a person. */
+    approved: number;
+    /** Changed pages still waiting for a person. */
+    held: number;
+    /** Pages approved because the project approves every change, though the verdict did not clear them. */
+    flagged: number;
+}
+
 export interface JobStatus {
     jobId: string;
     /** The project's pre-capture flow version when the run started. Absent when the project has no flow. */
@@ -821,6 +864,8 @@ export interface JobStatus {
     flowFailure?: FlowFailure;
     /** Present when the usage meter could be read. Needs API 2.10.0 or later. */
     usage?: UsageBlock;
+    /** How a rolling project's own approval of this run went, once it has run. Absent on a run it does not apply to. */
+    approval?: JobApproval;
     /** The project's environment when the run started. A label only. Absent when the project has none. */
     environment?: string;
     /** Live-vs-live runs only: the environment of the base origin. Absent otherwise. */
@@ -883,6 +928,8 @@ export interface JobSummary {
     flowFailure?: FlowFailure;
     /** Present when the usage meter could be read. Needs API 2.10.0 or later. */
     usage?: UsageBlock;
+    /** How a rolling project's own approval of this run went, once it has run. Absent on a run it does not apply to. */
+    approval?: JobApproval;
     /** The project's environment when the run started. A label only. Absent when the project has none. */
     environment?: string;
     /** Live-vs-live runs only: the environment of the base origin. Absent otherwise. */
@@ -1086,6 +1133,8 @@ export type GateReason =
     | 'assessment_in_progress'
     | 'assessment_incomplete'
     | 'device_disagreement'
+    /** A price, a plan's number or a pricing page's content changed, and no person has approved it. Waits for a person whatever its verdict. */
+    | 'price_change'
     | 'comparison_failures'
     /** Not from the gate itself: added when a would-be pass is turned into a review because the
      * run covered only part of the site. See {@link JobSummary.pathCoverage}. */
@@ -1159,7 +1208,7 @@ export interface ApproveResult {
     message: string;
     jobId: string;
     approvedUrlsCount: number;
-    /** With `where` only: changed pages left pending because their verdict was outside the list or absent. */
+    /** With `where` only: changed pages left pending because their verdict was outside the list or absent, or because they carry a pricing change — those always need a person, by name or with the whole job. */
     skippedUrlsCount?: number;
     /** Whole job only: pages left alone because someone had already rejected them. Their baselines did not move. */
     rejectedUrlsCount?: number;

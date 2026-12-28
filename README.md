@@ -773,6 +773,21 @@ Without one, a scheduled run's `intentAssessment.decision` reads `not_judged`. R
 by a caller keep their own `runContext` and are never judged against the project's `intent`.
 Pass `null` or an empty string to remove it. Does not invalidate baselines.
 
+### Approval Mode
+
+On a rolling project, `approvalMode: 'track'` approves every changed page by itself instead
+of only the ones the intent expects, flagging the rest for a look later. A pricing change or
+a page that answers 4xx/5xx always waits for a person regardless of mode (`PageResult.priceChanged`).
+Needs `baselinePolicy: 'rolling'` and no `baseOrigin`; it goes back to `auto` on its own if
+either stops being true.
+
+```typescript
+await rb.updateProject('marketing-site-v2', { approvalMode: 'track' });
+
+const status = await job.getStatus();
+console.log(status.approval); // { mode: 'track', approved, held, flagged }
+```
+
 ### Environment Labels
 
 Label which environment a project's origins are — `environment` for `testOrigin`,

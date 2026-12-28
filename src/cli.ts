@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { RegressionBot } from './index';
 import { sanitizeFilename } from './security';
-import { JobStatus, JobSummary, PageResult, RunContext, VerdictDecision, UsageBlock, ChangeCluster, PathCoverage } from './types';
+import { JobStatus, JobSummary, PageResult, RunContext, VerdictDecision, UsageBlock, ChangeCluster, PathCoverage, JobApproval } from './types';
 import * as path from 'path';
 
 function formatSummary(items: PageResult['regressionbotSummary']): string {
@@ -25,6 +25,7 @@ function printRegression(r: PageResult) {
     if (r.testHttpStatus !== undefined) {
         console.log(`  HTTP status: ${r.testHttpStatus}${r.baseHttpStatus !== undefined ? ` (base ${r.baseHttpStatus})` : ''}`);
     }
+    if (r.priceChanged) console.log('  💲 Pricing changed — always waits for a person.');
     const summary = formatSummary(r.regressionbotSummary);
     if (summary) console.log(`  Summary: ${summary}`);
 }
@@ -46,6 +47,11 @@ function printChangeClusters(clusters: ChangeCluster[] | undefined) {
 function printPathCoverage(coverage: PathCoverage | undefined) {
     if (!coverage) return;
     console.log(`\n🗺️  Coverage: ${coverage.checkedPaths.length} path(s) via ${coverage.source}${coverage.partial ? ' (partial)' : ''}${coverage.reason ? ` — ${coverage.reason}` : ''}`);
+}
+
+function printApproval(approval: JobApproval | undefined) {
+    if (!approval) return;
+    console.log(`\n✅ Approval (${approval.mode}): ${approval.approved} approved, ${approval.held} held for a person${approval.flagged > 0 ? `, ${approval.flagged} flagged` : ''}.`);
 }
 
 /**
@@ -408,6 +414,7 @@ Waiting for completion...
     printChangeClusters(summary.changeClusters);
     printPathCoverage(summary.pathCoverage);
     printIntent(summary);
+    printApproval(summary.approval);
     printUsage(summary.usage);
 
     // Reported even when there are regressions. These used to be hidden behind an
@@ -465,6 +472,7 @@ Errors: ${summary.errorCount}
     printChangeClusters(summary.changeClusters);
     printPathCoverage(summary.pathCoverage);
     printIntent(summary);
+    printApproval(summary.approval);
     printUsage(summary.usage);
 
     const doDownload = options.download || options['download-full'];

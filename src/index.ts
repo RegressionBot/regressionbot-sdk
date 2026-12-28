@@ -49,7 +49,8 @@ import {
     ReleaseNote,
     ExpectedAddition,
     AddReleaseResponse,
-    CancelJobResponse
+    CancelJobResponse,
+    JobApproval
 } from './types';
 import {
     sanitizeFilename,
@@ -111,7 +112,8 @@ export type {
     ReleaseNote,
     ExpectedAddition,
     AddReleaseResponse,
-    CancelJobResponse
+    CancelJobResponse,
+    JobApproval
 };
 
 export class RegressionBot {
