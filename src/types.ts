@@ -25,6 +25,28 @@ export interface EnvGate {
 /** How a project's baseline advances between runs. Absent means `approved`. */
 export type BaselinePolicy = 'approved' | 'rolling';
 
+/**
+ * What a rolling project approves by itself. `auto` (the default; the API leaves it absent):
+ * the pages judged as matching the intent. `track`: every change, with the ones the verdict did
+ * not clear flagged. Pricing changes and pages that answer 4xx or 5xx always wait for a person.
+ */
+export type ApprovalMode = 'auto' | 'track';
+
+/**
+ * How a rolling project's own approval of a run went, counted in pages. Absent until it has
+ * happened, and on runs it does not apply to. Separate from `intentAssessment.decision`: with
+ * `track` a run can be `APPROVED` while its decision is `fail`, so gate on the decision.
+ */
+export interface JobApproval {
+    mode: ApprovalMode;
+    /** Changed pages approved, by the run or by a person. */
+    approved: number;
+    /** Changed pages still waiting for a person. */
+    held: number;
+    /** Pages approved although their change did not match the intent. Only with `track`. */
+    flagged: number;
+}
+
 /** Frequency at which a project runs unattended. */
 export type ProjectSchedule = 'daily' | 'weekly';
 
@@ -196,9 +218,16 @@ export interface ProjectConfig {
     aiSummaryThreshold?: number;
     /**
      * `approved` (default): a person accepts a run and its captures become the baseline.
-     * `rolling`: every completed managed run advances it, and those runs auto-approve.
+     * `rolling`: each completed managed run advances the pages whose changes match the intent,
+     * and the rest wait for a person (see `approvalMode`).
      */
     baselinePolicy?: BaselinePolicy;
+    /** `track` when this project approves changes without asking. Absent means `auto`. */
+    approvalMode?: ApprovalMode;
+    /** When `approvalMode` last changed. */
+    approvalModeChangedAt?: string;
+    /** Who last changed `approvalMode`: an email address, or the id of an API key. */
+    approvalModeChangedBy?: string;
     /** Set when the project runs unattended. Absent means it only runs when triggered. */
     schedule?: ProjectSchedule;
     /**
@@ -330,6 +359,15 @@ export interface ProjectConfigUpdate {
     /** @deprecated DOM-engine results (2026-09-28 on) are summarised whenever they changed, so this floor only affects older results. */
     aiSummaryThreshold?: number;
     baselinePolicy?: BaselinePolicy;
+    /**
+     * What to do when a watched live site changes. `auto` (default): approve the changes the
+     * intent expects and ask a person about the rest. `track`: approve changes without asking, and
+     * email about the ones that weren't expected. Both always ask a person about pricing changes
+     * and pages that return an error (4xx or 5xx). Needs `baselinePolicy: 'rolling'` and no
+     * `baseOrigin`, else 400. A dashboard member gets 403. Goes back to `auto` when the project
+     * stops being rolling. Does not invalidate baselines.
+     */
+    approvalMode?: ApprovalMode;
     /**
      * Run this project unattended at this frequency. Requires `baselinePolicy: 'rolling'`
      * on a managed project — the API rejects the combination without it, because on the
@@ -669,6 +707,11 @@ export interface PageResult {
      */
     metadataChanged?: true;
     /**
+     * Present when a price, a plan's number or the content of a pricing page changed. On a run
+     * with an intent such a page always waits for a person, whatever its verdict.
+     */
+    priceChanged?: true;
+    /**
      * Which group this page's change belongs to — `structural`, `edited`, `metadata`,
      * `unmeasured`, `date` or `cosmetic` — so a caller can filter a run to one kind of
      * change without re-deriving the rule. The same value the digest email groups on.
@@ -854,6 +897,8 @@ export interface JobStatus {
     notJudged?: { text: string; url?: string };
     /** When the run was cancelled. Its status is `FAILED`. Absent otherwise. */
     cancelledAt?: string;
+    /** How a rolling project's own approval of this run went. Absent until it has happened. */
+    approval?: JobApproval;
     /** The AI summary of the whole run, as on {@link JobSummary}. Null until the run finishes, and when none was written. */
     runSummary?: string | null;
     /** The same summary as a list, one short sentence per change. Null exactly when `runSummary` is. */
@@ -944,6 +989,8 @@ export interface JobSummary {
     runSummaryPoints: string[] | null;
     /** Whole-job roll-up of how the changes line up with the run's stated intent. */
     intentAssessment: IntentAssessment;
+    /** How a rolling project's own approval of this run went. Absent until it has happened. */
+    approval?: JobApproval;
     /** The intent this run was given, echoed back. */
     runContext?: RunContext;
     /**
@@ -1086,6 +1133,8 @@ export type GateReason =
     | 'assessment_in_progress'
     | 'assessment_incomplete'
     | 'device_disagreement'
+    /** A price, a plan's number or a pricing page changed. It waits for a person even when it matches the intent. */
+    | 'price_change'
     | 'comparison_failures'
     /** Not from the gate itself: added when a would-be pass is turned into a review because the
      * run covered only part of the site. See {@link JobSummary.pathCoverage}. */

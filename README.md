@@ -38,6 +38,21 @@ npm install @regressionbot/sdk
 
 ## Migration from 1.x
 
+### 2.18.0
+
+Needs the current API release. On an older API the new fields are absent and `approvalMode` is
+rejected.
+
+- **`updateProject()` accepts `approvalMode: 'track'`** and **`ProjectConfig`** returns it with
+  `approvalModeChangedAt` and `approvalModeChangedBy` — a rolling project on a live site can approve
+  every change and flag the ones the intent did not expect. Needs `baselinePolicy: 'rolling'` and no
+  `baseOrigin`. `'auto'` (the default) approves only what the intent expects.
+- **`getStatus()` and `getSummary()` return `approval`** — `{ mode, approved, held, flagged }` in
+  pages. Gate on `intentAssessment.decision`, not the status: with `track` a run can be `APPROVED`
+  with a `fail`.
+- **A result's `priceChanged` and the `price_change` gate reason** — a price, a plan's number or a
+  pricing page changed. On a run with an intent such a page always waits for a person.
+
 ### 2.17.0
 
 Needs the current API release. On an older API the new fields are absent, and `expectedAdditions`,
