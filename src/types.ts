@@ -620,6 +620,20 @@ export interface Change {
     /** True on a tag change that left the page with no `h1`. Such a page is held for a person; any other tag change alone is not. */
     lostMainHeading?: boolean;
     /**
+     * This change put one element over another: a full sentence naming both, e.g. `The text
+     * "Free delivery" now overlaps the button "Add to cart".` Quote it before the style values.
+     * Absent does not prove that nothing overlaps: elements added in this run, and fixed or
+     * sticky ones, are not checked.
+     */
+    overlap?: string;
+    /**
+     * This color change left words hard to read: a full sentence, e.g. `The text "Buy now" is
+     * now hard to read against its background (contrast 1.1 to 1, was 8.2 to 1).` Under 3 to 1
+     * is reported. Absent does not prove that text is readable: icons, and text over an image or
+     * gradient, are not checked.
+     */
+    lowContrast?: string;
+    /**
      * Present as `"date"` when every changed word belongs to a date or time ("Sep 17" to
      * "Sep 23", "3 hours ago"). The edit is reported but does not count toward the page
      * having changed, so a page can list one and still read unchanged. Numbers, prices and
@@ -711,6 +725,11 @@ export interface PageResult {
      * with an intent such a page always waits for a person, whatever its verdict.
      */
     priceChanged?: true;
+    /**
+     * With `priceChanged`: the prices that changed, e.g. `$9 → $19` or `added $49`. At most
+     * three; absent when only words changed on a pricing page.
+     */
+    priceQuotes?: string[];
     /**
      * Which group this page's change belongs to — `structural`, `edited`, `metadata`,
      * `unmeasured`, `date` or `cosmetic` — so a caller can filter a run to one kind of

@@ -52,6 +52,12 @@ rejected.
   with a `fail`.
 - **A result's `priceChanged` and the `price_change` gate reason** — a price, a plan's number or a
   pricing page changed. On a run with an intent such a page always waits for a person.
+- **A result's `priceQuotes`** — the prices that changed alongside `priceChanged`, e.g. `$9 → $19`,
+  at most three.
+- **A change's `overlap` and `lowContrast`** — a sentence naming the elements when one now sits
+  over another, and when a color change left text hard to read (under 3 to 1 contrast). Neither is
+  exhaustive: elements added in the run and fixed/sticky positioning aren't checked for overlap,
+  and icons and text over an image or gradient aren't checked for contrast.
 
 ### 2.17.0
 
