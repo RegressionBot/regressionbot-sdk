@@ -712,6 +712,11 @@ export interface PageResult {
      */
     priceChanged?: true;
     /**
+     * With `priceChanged`: the prices that changed, e.g. `$9 → $19` or `added $49`. At most
+     * three; absent when only words changed on a pricing page.
+     */
+    priceQuotes?: string[];
+    /**
      * Which group this page's change belongs to — `structural`, `edited`, `metadata`,
      * `unmeasured`, `date` or `cosmetic` — so a caller can filter a run to one kind of
      * change without re-deriving the rule. The same value the digest email groups on.

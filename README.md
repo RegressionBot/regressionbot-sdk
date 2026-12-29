@@ -38,6 +38,13 @@ npm install @regressionbot/sdk
 
 ## Migration from 1.x
 
+### 2.19.0
+
+Needs the current API release. On an older API `priceQuotes` is absent.
+
+- **A result's `priceQuotes`** — with `priceChanged`, the prices that changed, such as `$9 → $19` or
+  `added $49` (at most three). Absent when only words changed on a pricing page.
+
 ### 2.18.0
 
 Needs the current API release. On an older API the new fields are absent and `approvalMode` is
