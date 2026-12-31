@@ -38,6 +38,20 @@ npm install @regressionbot/sdk
 
 ## Migration from 1.x
 
+### Unreleased
+
+Needs the current API release. On an older API these fields are absent.
+
+- **A `Change`'s `overlap` and `lowContrast`** — a sentence naming the two elements that now
+  overlap, or the text that is now hard to read against its background. Quote either one before
+  the style values. Absent does not prove nothing overlaps or that text is readable: elements
+  added in this run, fixed/sticky elements, icons and text over an image or gradient are not
+  checked.
+- **`getStatus()` and `getSummary()` return `approvalUpdatesBaseline` and `errorPageNote`** — the
+  types were missing two fields the API has returned for a while: whether approving a changed page
+  would replace a stored baseline (false for a preview, a low-fidelity run, or a run with no
+  baseline version), and a note for when pages on both sides answered with an error status.
+
 ### 2.19.0
 
 Needs the current API release. On an older API `priceQuotes` is absent.

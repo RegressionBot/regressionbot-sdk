@@ -607,6 +607,21 @@ export interface Change {
      *  (a, button, input, select, textarea), so a moved list item or wrapper around one
      *  is told from layout. */
     hasInteractive?: boolean;
+    /**
+     * Present when this change put one element over another: a sentence naming both, e.g.
+     * `The text "Free delivery" now overlaps the button "Add to cart".` Quote it before the
+     * style values. Absent does not prove that nothing overlaps: elements added in this run,
+     * and fixed or sticky ones, are not checked.
+     */
+    overlap?: string;
+    /**
+     * Present when this color change took text from readable to under 3 to 1 contrast: a
+     * sentence naming the text, e.g. `The text "Buy now" is now hard to read against its
+     * background (contrast 1.1 to 1, was 8.2 to 1).` Quote it before the style values. Absent
+     * does not prove that text is readable: icons, and text over an image or gradient, are
+     * not checked.
+     */
+    lowContrast?: string;
     /** Changed computed styles, keyed by CSS property name. */
     style?: Record<string, StyleDelta>;
     /**
@@ -904,6 +919,14 @@ export interface JobStatus {
     cancelledAt?: string;
     /** How a rolling project's own approval of this run went. Absent until it has happened. */
     approval?: JobApproval;
+    /**
+     * Whether approving a changed page would replace a stored baseline. False for a preview, a
+     * low-fidelity run, or a run with no baseline version. Absent until the run finishes, when
+     * nothing changed, or when the project could not be read.
+     */
+    approvalUpdatesBaseline?: boolean;
+    /** Present when pages answered with an error status on both sides, so error pages were compared. Quote it with a quiet result. */
+    errorPageNote?: string;
     /** The AI summary of the whole run, as on {@link JobSummary}. Null until the run finishes, and when none was written. */
     runSummary?: string | null;
     /** The same summary as a list, one short sentence per change. Null exactly when `runSummary` is. */
@@ -941,6 +964,8 @@ export interface JobSummary {
     fidelity?: 'low';
     /** On a low-fidelity run: what it compared and what it did not look at. Quote it with a quiet result. */
     scopeNote?: string;
+    /** Present when pages answered with an error status on both sides, so error pages were compared. Quote it with a quiet result. */
+    errorPageNote?: string;
     /** getSummary() throws until the job reaches one of these. */
     status: 'COMPLETED' | 'APPROVED' | 'RESOLVED' | 'FAILED';
     summaryStatus: SummaryStatus;
@@ -996,6 +1021,12 @@ export interface JobSummary {
     intentAssessment: IntentAssessment;
     /** How a rolling project's own approval of this run went. Absent until it has happened. */
     approval?: JobApproval;
+    /**
+     * Whether approving a changed page would replace a stored baseline. False for a preview, a
+     * low-fidelity run, or a run with no baseline version. Absent until the run finishes, when
+     * nothing changed, or when the project could not be read.
+     */
+    approvalUpdatesBaseline?: boolean;
     /** The intent this run was given, echoed back. */
     runContext?: RunContext;
     /**
