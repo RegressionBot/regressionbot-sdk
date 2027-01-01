@@ -815,9 +815,149 @@ async function testCliHelpers() {
     console.log('All CLI helper tests passed!\n');
 }
 
+async function testDeployCheck() {
+    console.log('Testing deploy-check CLI flow...');
+    const {
+        hasClearableRegressions,
+        buildReleaseNoteText,
+        runDeployCheck
+    } = require('../dist/cli');
+
+    // 1. Missing project throws UsageError
+    let missingErr = null;
+    try {
+        await runDeployCheck({ addReleaseNote: async () => {}, runProject: async () => {} }, undefined, {});
+    } catch (e) {
+        missingErr = e;
+    }
+    assert.ok(missingErr && /Project name is required/.test(missingErr.message), 'missing project must throw');
+    console.log('  OK: rejects missing project name');
+
+    // 2. Helper checks
+    assert.strictEqual(buildReleaseNoteText(undefined), undefined);
+    assert.strictEqual(buildReleaseNoteText({ prTitle: 'PR #1', changeDescription: 'Updated footer' }), 'PR #1\n\nUpdated footer');
+    assert.strictEqual(buildReleaseNoteText({ prTitle: 'Same', changeDescription: 'Same' }), 'Same');
+    assert.strictEqual(hasClearableRegressions({ status: 'APPROVED', regressions: [{ verdict: { decision: 'intentional' } }] }), false);
+    assert.strictEqual(hasClearableRegressions({ status: 'FAILED', regressions: [{ verdict: { decision: 'intentional' } }] }), false);
+    assert.strictEqual(hasClearableRegressions({ status: 'COMPLETED', regressions: [{ verdict: { decision: 'bug' } }] }), false);
+    assert.strictEqual(hasClearableRegressions({ status: 'COMPLETED', regressions: [{ triageStatus: 'APPROVED', verdict: { decision: 'intentional' } }] }), false);
+    assert.strictEqual(hasClearableRegressions({ status: 'COMPLETED', regressions: [{ verdict: { decision: 'intentional' } }] }), true);
+    console.log('  OK: helper functions behave as expected');
+
+    // Suppress stdout/stderr chatter during mock runs
+    const realLog = console.log;
+    const realWarn = console.warn;
+    console.log = () => {};
+    console.warn = () => {};
+    try {
+        // 3. Full happy path: saves release note (with GITHUB_SHA), runs project with triggeredBy: 'deploy',
+        //    waits with waitForSummaries: true, approves ['intentional', 'noise'], exits 0 when all cleared.
+        const calls = [];
+        const mockClient = {
+            addReleaseNote: async (project, note) => {
+                calls.push({ fn: 'addReleaseNote', project, note });
+                return { message: 'ok', release: { id: 'r1', text: note.text, deployedAt: '', receivedAt: '' }, openReleaseCount: 1 };
+            },
+            runProject: async (project, opts) => {
+                calls.push({ fn: 'runProject', project, opts });
+                return {
+                    jobId: 'job-deploy-1',
+                    waitForCompletion: async (interval, onProgress, waitOpts) => {
+                        calls.push({ fn: 'waitForCompletion', interval, waitOpts });
+                        return { status: 'COMPLETED' };
+                    },
+                    getSummary: async () => ({
+                        jobId: 'job-deploy-1',
+                        status: 'COMPLETED',
+                        totalUrls: 2,
+                        regressionCount: 2,
+                        errorCount: 0,
+                        regressions: [
+                            { url: 'https://example.com/', variantName: 'Desktop Chrome', visualMatchScore: 98, verdict: { decision: 'intentional', minConfidence: 0.9, avgConfidence: 0.95 } },
+                            { url: 'https://example.com/blog', variantName: 'Desktop Chrome', visualMatchScore: 99, verdict: { decision: 'noise', minConfidence: 0.85, avgConfidence: 0.9 } }
+                        ],
+                        errors: []
+                    }),
+                    approve: async (where) => {
+                        calls.push({ fn: 'approve', where });
+                        return { message: 'Approved', jobId: 'job-deploy-1', approvedUrlsCount: 2, skippedUrlsCount: 0 };
+                    }
+                };
+            }
+        };
+
+        const res1 = await runDeployCheck(
+            mockClient,
+            undefined,
+            { project: 'my-site', note: 'Updated homepage hero', 'pr-title': 'Hero refresh' },
+            { env: { GITHUB_SHA: 'abcdef1234567' }, pollIntervalMs: 10, onProgress: () => {} }
+        );
+        assert.strictEqual(res1.exitCode, 0);
+        assert.strictEqual(res1.releaseNoteSaved, true);
+        assert.strictEqual(res1.approveResult.approvedUrlsCount, 2);
+        assert.deepStrictEqual(calls[0], {
+            fn: 'addReleaseNote',
+            project: 'my-site',
+            note: { text: 'Hero refresh\n\nUpdated homepage hero', commit: 'abcdef1234567' }
+        });
+        assert.strictEqual(calls[1].fn, 'runProject');
+        assert.strictEqual(calls[1].project, 'my-site');
+        assert.strictEqual(calls[1].opts.triggeredBy, 'deploy');
+        assert.strictEqual(calls[1].opts.runContext.changeDescription, 'Updated homepage hero');
+        assert.strictEqual(calls[1].opts.runContext.gitCommitSha, 'abcdef1234567');
+        assert.deepStrictEqual(calls[2].waitOpts, { waitForSummaries: true });
+        assert.deepStrictEqual(calls[3], { fn: 'approve', where: { decision: ['intentional', 'noise'] } });
+
+        // 4. Mixed verdicts: approves only cleared pages, exits 1 for remaining bug, and exits 0 with --no-fail
+        let approveCalls = 0;
+        const mixedClient = {
+            addReleaseNote: async () => { throw new Error('release note API unavailable'); },
+            runProject: async () => ({
+                jobId: 'job-deploy-2',
+                waitForCompletion: async () => ({ status: 'COMPLETED' }),
+                getSummary: async () => ({
+                    jobId: 'job-deploy-2',
+                    status: 'COMPLETED',
+                    totalUrls: 2,
+                    regressionCount: 2,
+                    errorCount: 0,
+                    regressions: [
+                        { url: 'https://example.com/', variantName: 'Desktop Chrome', visualMatchScore: 98, verdict: { decision: 'intentional', minConfidence: 0.9, avgConfidence: 0.95 } },
+                        { url: 'https://example.com/pricing', variantName: 'Desktop Chrome', visualMatchScore: 80, verdict: { decision: 'bug', minConfidence: 0.9, avgConfidence: 0.92 } }
+                    ],
+                    errors: []
+                }),
+                approve: async (where) => {
+                    approveCalls++;
+                    assert.deepStrictEqual(where, { decision: ['intentional', 'noise'] });
+                    return { message: 'Approved', jobId: 'job-deploy-2', approvedUrlsCount: 1, skippedUrlsCount: 1 };
+                }
+            })
+        };
+
+        // Release note failure must not abort the deploy check
+        const res2 = await runDeployCheck(mixedClient, 'my-site', { note: 'Hero refresh' }, { env: {}, pollIntervalMs: 10, onProgress: () => {} });
+        assert.strictEqual(res2.releaseNoteSaved, false);
+        assert.strictEqual(approveCalls, 1);
+        assert.strictEqual(res2.exitCode, 1, 'remaining bug must exit 1');
+
+        // --no-fail keeps exitCode 0 and --no-approve skips approve()
+        const res3 = await runDeployCheck(mixedClient, 'my-site', { 'no-fail': true, 'no-approve': true }, { env: {}, pollIntervalMs: 10, onProgress: () => {} });
+        assert.strictEqual(approveCalls, 1, '--no-approve must skip approve()');
+        assert.strictEqual(res3.exitCode, 0, '--no-fail must exit 0');
+    } finally {
+        console.log = realLog;
+        console.warn = realWarn;
+    }
+
+    console.log('  OK: deploy-check saves release note, triggers deploy run, approves cleared pages, and handles failures/flags');
+    console.log('All deploy-check tests passed!\n');
+}
+
 async function runAllTests() {
     try {
         await testCliHelpers();
+        await testDeployCheck();
         await testJobBuilderMethods();
         await testJobHandleMethods();
         await testDownloadResults();
