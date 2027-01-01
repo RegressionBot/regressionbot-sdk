@@ -876,7 +876,23 @@ summary pass hasn't finished, nothing judged it, and treating that as expected w
 missing verdict into a silent pass. So `--fail-on unintended` without
 `--change-description` behaves like `--fail-on any`, and warns that it will.
 
-#### 4. Job Summary
+#### 4. Post-Deploy Check
+Run a saved project after a deploy in one command. It saves a release note, starts the
+project with `triggeredBy: 'deploy'`, waits for verdicts, and approves only the pages
+cleared by the verdict (`intentional` or `noise`), leaving unexpected changes for review:
+
+```bash
+npx @regressionbot/sdk deploy-check \
+  --project my-site \
+  --note "Restyled the footer and added an About link"
+```
+
+Pass `--commit "$GITHUB_SHA"` (picked up automatically from `GITHUB_SHA` when set),
+`--pr-title`, or `--expected-changes`. Use `--no-approve` to skip approving cleared pages,
+`--no-release-note` to skip saving the release note, or `--no-fail` to always exit 0 after
+printing the summary.
+
+#### 5. Job Summary
 Get detailed results and diff URLs for a completed job.
 ```bash
 npx @regressionbot/sdk summary <jobId>
@@ -892,7 +908,7 @@ Use the `--download-full` flag to save baseline, current, and diff images:
 npx @regressionbot/sdk summary <jobId> --download-full
 ```
 
-#### 5. Approve Changes
+#### 6. Approve Changes
 Promote the current screenshots of a job to be the new baselines.
 ```bash
 npx @regressionbot/sdk approve <jobId>

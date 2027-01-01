@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { RegressionBot } from './index';
 import { sanitizeFilename } from './security';
-import { JobStatus, JobSummary, PageResult, RunContext, VerdictDecision, UsageBlock, ChangeCluster, PathCoverage } from './types';
+import { ApproveResult, JobStatus, JobSummary, PageResult, RunContext, VerdictDecision, UsageBlock, ChangeCluster, PathCoverage } from './types';
 import * as path from 'path';
 
 function formatSummary(items: PageResult['regressionbotSummary']): string {
@@ -127,16 +127,41 @@ function selectBlocking(regressions: PageResult[], failOn: FailOn): { blocking: 
     return { blocking, excused: regressions.length - blocking.length };
 }
 
-function buildRunContext(options: any): RunContext | undefined {
+function buildRunContext(options: any, env: Record<string, string | undefined> = {}): RunContext | undefined {
     const context: RunContext = {};
-    if (typeof options['change-description'] === 'string') context.changeDescription = options['change-description'];
+    const description = typeof options['change-description'] === 'string'
+        ? options['change-description']
+        : (typeof options.note === 'string' ? options.note : undefined);
+    if (description) context.changeDescription = description;
     if (typeof options['pr-title'] === 'string') context.prTitle = options['pr-title'];
-    if (typeof options.commit === 'string') context.gitCommitSha = options.commit;
+    const commit = typeof options.commit === 'string' ? options.commit : env.GITHUB_SHA;
+    if (commit) context.gitCommitSha = commit;
     if (typeof options['expected-changes'] === 'string') {
         const expected = options['expected-changes'].split(',').map((s: string) => s.trim()).filter(Boolean);
         if (expected.length > 0) context.expectedChanges = expected;
     }
     return Object.keys(context).length > 0 ? context : undefined;
+}
+
+const CLEARED_DECISIONS: VerdictDecision[] = ['intentional', 'noise'];
+const HEX_COMMIT_RE = /^[0-9a-f]{7,40}$/i;
+
+function hasClearableRegressions(summary: JobSummary): boolean {
+    if (summary.status === 'APPROVED' || summary.status === 'FAILED') return false;
+    return (summary.regressions ?? []).some(r =>
+        r.triageStatus !== 'APPROVED'
+        && r.triageStatus !== 'REJECTED'
+        && !!r.verdict
+        && CLEARED_DECISIONS.includes(r.verdict.decision)
+    );
+}
+
+function buildReleaseNoteText(runContext: RunContext | undefined): string | undefined {
+    if (!runContext) return undefined;
+    const title = runContext.prTitle?.trim();
+    const desc = runContext.changeDescription?.trim();
+    if (title && desc && title !== desc) return `${title}\n\n${desc}`;
+    return desc || title || undefined;
 }
 
 // 🛡️ SECURITY: never let an argument name reach Object.prototype.
@@ -205,6 +230,11 @@ async function main() {
         } else if (command === 'approve') {
             if (!param) throw new Error('Job ID is required for approve command.');
             await approveJob(param, parseDecisions(argv['decision']));
+        } else if (command === 'deploy-check') {
+            const res = await runDeployCheck(sdk, param, argv);
+            if (res.exitCode !== 0) {
+                process.exit(res.exitCode);
+            }
         } else if (command.startsWith('http')) {
             // Implicit test command
             await startJob(command, argv);
@@ -225,14 +255,27 @@ function showHelp() {
 RegressionBot CLI
 
 Usage:
-  npx regressionbot <url>           Quick test a URL.
-  npx regressionbot status <jobId>  Check the status of a specific job.
-  npx regressionbot summary <jobId> Get detailed results and diff URLs.
-                                     Use --download to save the diff image locally.
-                                     Use --download-full to save baseline and current images too.
-  npx regressionbot approve <jobId> Approve a job's results as new baselines.
-                                     Use --decision to approve only what the verdict
-                                     cleared, e.g. --decision intentional,noise.
+  npx @regressionbot/sdk <url>                          Quick test a URL.
+  npx @regressionbot/sdk deploy-check --project <name>  Run a post-deploy check on a saved project.
+  npx @regressionbot/sdk status <jobId>                 Check the status of a specific job.
+  npx @regressionbot/sdk summary <jobId>                Get detailed results and diff URLs.
+                                                         Use --download to save the diff image locally.
+                                                         Use --download-full to save baseline and current images too.
+  npx @regressionbot/sdk approve <jobId>                Approve a job's results as new baselines.
+                                                         Use --decision to approve only what the verdict
+                                                         cleared, e.g. --decision intentional,noise.
+
+Options for deploy-check:
+  --project <name>              Saved project name (or pass it as the first argument).
+  --note <text>                 What this deploy changed (saved as a release note and run intent).
+  --change-description <text>   Alias for --note.
+  --pr-title <text>             Pull request title.
+  --expected-changes <list>     Comma-separated list of expected changes.
+  --commit <sha>                Git commit SHA (defaults to GITHUB_SHA if set).
+  --no-approve                  Do not auto-approve pages cleared by the verdict.
+  --no-release-note             Do not save a release note before starting the run.
+  --fail-on <mode>              'unintended' (default) or 'any'.
+  --no-fail                     Always exit 0 after printing the results.
 
 Options for <url>:
   --project <id>       Required project ID.
@@ -400,7 +443,7 @@ Waiting for completion...
         }
 
         if (blocking.length > 0) {
-            console.log(`\nTo approve these changes, run:\n  npx regressionbot approve ${job.jobId}`);
+            console.log(`\nTo approve these changes, run:\n  npx @regressionbot/sdk approve ${job.jobId}`);
             exitCode = 1;
         }
     }
@@ -505,10 +548,155 @@ async function approveJob(jobId: string, decision?: VerdictDecision[]) {
     }
 }
 
+interface DeployCheckResult {
+    jobId: string;
+    exitCode: number;
+    summary: JobSummary;
+    approveResult: ApproveResult | null;
+    releaseNoteSaved: boolean;
+}
+
+async function runDeployCheck(
+    client: Pick<RegressionBot, 'addReleaseNote' | 'runProject'>,
+    positionalProject: string | undefined,
+    options: any = {},
+    deps: {
+        env?: Record<string, string | undefined>;
+        pollIntervalMs?: number;
+        onProgress?: (status: JobStatus) => void;
+    } = {}
+): Promise<DeployCheckResult> {
+    const projectName = (typeof options.project === 'string' && options.project.trim())
+        ? options.project.trim()
+        : (typeof positionalProject === 'string' && positionalProject.trim() ? positionalProject.trim() : '');
+    if (!projectName) {
+        throw new UsageError('Project name is required for deploy-check. Use: npx @regressionbot/sdk deploy-check --project <name>');
+    }
+
+    const failOn = parseFailOn(options['fail-on'] ?? 'unintended');
+    const env = deps.env ?? process.env;
+    const runContext = buildRunContext(options, env);
+
+    let releaseNoteSaved = false;
+    const noteText = buildReleaseNoteText(runContext);
+    if (noteText && !options['no-release-note']) {
+        const commit = runContext?.gitCommitSha && HEX_COMMIT_RE.test(runContext.gitCommitSha)
+            ? runContext.gitCommitSha
+            : undefined;
+        try {
+            await client.addReleaseNote(projectName, {
+                text: noteText,
+                ...(commit ? { commit } : {})
+            });
+            releaseNoteSaved = true;
+            console.log(`📝 Saved release note for ${projectName}.`);
+        } catch (err: any) {
+            console.warn(`⚠️  Could not save release note: ${err?.message ?? err}`);
+        }
+    }
+
+    console.log(`🚀 Starting post-deploy check for ${projectName}...`);
+    const job = await client.runProject(projectName, {
+        ...(runContext ? { runContext } : {}),
+        triggeredBy: 'deploy'
+    });
+
+    console.log(`✅ Job started! ID: ${job.jobId}`);
+    printUsage(job.usage);
+    console.log('\nWaiting for completion and verdicts...\n');
+
+    const pollIntervalMs = deps.pollIntervalMs ?? 5000;
+    const onProgress = deps.onProgress ?? ((status: JobStatus) => {
+        const progress = status.progress || { percent: '0' };
+        const aiStatusDetail = status.summaryStatus ? ` [RegressionBot Summary: ${status.summaryStatus}]` : '';
+        process.stdout.write(`\r   Status: ${status.status} (${progress.percent}%)${aiStatusDetail}`);
+    });
+
+    await job.waitForCompletion(pollIntervalMs, onProgress, { waitForSummaries: true });
+    console.log('\n\n✅ Job Completed.');
+
+    const summary = await job.getSummary();
+    console.log(`Status: ${summary.status}`);
+    console.log(`Total Tasks: ${summary.totalUrls}`);
+    console.log(`Regressions: ${summary.regressionCount}`);
+    console.log(`Errors: ${summary.errorCount}`);
+
+    let approveResult: ApproveResult | null = null;
+    if (!options['no-approve'] && hasClearableRegressions(summary)) {
+        console.log(`\nApproving pages cleared by the verdict (${CLEARED_DECISIONS.join(', ')})...`);
+        approveResult = await job.approve({ decision: CLEARED_DECISIONS });
+        console.log(`✅ Approved ${approveResult.approvedUrlsCount} cleared page(s).`);
+        if (approveResult.skippedUrlsCount) {
+            console.log(`   ${approveResult.skippedUrlsCount} changed page(s) left for review.`);
+        }
+        if (approveResult.conflictedUrls?.length) {
+            console.log(`   ${approveResult.conflictedUrls.length} page(s) skipped: another job moved their baseline first.`);
+        }
+    }
+
+    const regressions = summary.regressions ?? [];
+    let exitCode = 0;
+
+    if (regressions.length > 0) {
+        const { blocking, excused } = selectBlocking(regressions, failOn);
+
+        if (excused > 0) {
+            console.log(`\n✅ ${excused} of ${regressions.length} changed page(s) matched the stated intent.`);
+        }
+
+        if (blocking.length > 0) {
+            console.log('\n❌ Unintended or unjudged changes found:');
+            blocking.forEach(printRegression);
+            console.log(`\nTo approve these changes after review, run:\n  npx @regressionbot/sdk approve ${job.jobId}`);
+            exitCode = 1;
+        }
+    }
+
+    printChangeClusters(summary.changeClusters);
+    printPathCoverage(summary.pathCoverage);
+    printIntent(summary);
+    printUsage(summary.usage);
+
+    if ((summary.errorCount ?? 0) > 0) {
+        console.log('\n⚠️ Errors encountered:');
+        (summary.errors ?? []).forEach((e: any) => {
+            console.log(`- ${e.url}: ${e.errorMessage}`);
+        });
+        exitCode = 1;
+    }
+
+    if (summary.status === 'FAILED') {
+        exitCode = 1;
+    }
+
+    if (options['no-fail']) {
+        exitCode = 0;
+    }
+
+    if (exitCode === 0) {
+        console.log(regressions.length > 0
+            ? '\n✨ Post-deploy check complete.'
+            : '\n✨ No changes found. All good.');
+    }
+
+    return { jobId: job.jobId, exitCode, summary, approveResult, releaseNoteSaved };
+}
+
 // Only run when invoked as a command, so the pure helpers below can be imported and
 // tested without the CLI executing on require.
 if (require.main === module) {
     main();
 }
 
-export { parseArgs, parseFailOn, parseDecisions, isBlocking, selectBlocking, buildRunContext, printRegression };
+export {
+    parseArgs,
+    parseFailOn,
+    parseDecisions,
+    isBlocking,
+    selectBlocking,
+    buildRunContext,
+    hasClearableRegressions,
+    buildReleaseNoteText,
+    runDeployCheck,
+    printRegression
+};
